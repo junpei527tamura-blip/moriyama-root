@@ -41,7 +41,19 @@ ol#list{list-style:none;padding:0;margin:0}
 .leaflet-tile-pane.mono{filter:grayscale(1)}
 .leaflet-tile-pane.two{filter:grayscale(1) contrast(1.6) brightness(1.08)}
 @media(max-width:800px){body{grid-template-columns:1fr;grid-template-rows:55vh auto;height:auto}#map{height:55vh;order:-1}#side{border:0}}
-@media print{body{display:block;height:auto}#side{border:0}#side .noprint{display:none}#map{height:60vh;page-break-after:always}}
+#phead{display:none}
+.mew{position:relative;width:44px;height:44px}.mew .me{position:absolute;left:13px;top:13px}.mew .dir{position:absolute;inset:0;display:none;transition:transform .3s}.mew .dir::before{content:'';position:absolute;left:12px;top:-6px;border-left:10px solid transparent;border-right:10px solid transparent;border-bottom:22px solid #1a73e8;opacity:.9}
+.me{width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 2px #1a73e8,0 1px 4px rgba(0,0,0,.5)}
+#here{border:2px solid #1a73e8;padding:8px 10px;margin:8px 0;display:none;font-size:14px}#here b{font-size:16px}
+@page{size:A4 portrait;margin:10mm}
+@media print{html,body{height:auto}body{display:block}#side{display:contents}#side>*{display:none}#side>#phead,#side>#list{display:block}
+ #phead{font-size:14pt;font-weight:bold;margin:0 0 3mm}#phead small{font-weight:normal;font-size:10pt;margin-left:4mm}
+ #map{width:190mm!important;height:150mm!important;border:1px solid #000;margin-bottom:4mm;order:0}
+ .leaflet-control-zoom,.warn,.gnmsg{display:none!important}
+ #list{columns:2;column-gap:6mm;font-size:9.5pt}#list li{break-inside:avoid;grid-template-columns:22px 1fr;padding:2px 0}#list .ops,#list .links,#list small:nth-of-type(3){display:none}
+ .n{width:20px;height:20px;font-size:9pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ .leaflet-pane,.pin,.leaflet-overlay-pane{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ body.printing{display:flex;flex-direction:column}body.printing #phead{order:-2}body.printing #map{order:-1}}
 </style>
 </head>
 <body>
@@ -76,7 +88,8 @@ ol#list{list-style:none;padding:0;margin:0}
 <button id="clear">全部消す</button>
 </div>
 
-<h2>3. 出発地</h2>
+<h2>3. 出発地・現在地</h2>
+<div class="row"><button id="geoMe">今いる場所を表示</button><button id="meStart">今いる場所を出発地にする</button></div>
 <div class="row"><input type="text" id="startAddr" placeholder="例）小幡1丁目3-1（空なら1件目から）"></div>
 <div class="row">
 <button id="setStart">出発地にする</button>
@@ -96,13 +109,15 @@ ol#list{list-style:none;padding:0;margin:0}
 <button id="draw">今の順番で線を引く</button>
 </div>
 </div>
+<div id="phead"></div>
+<div id="here"></div>
 <div id="status"></div>
 <div id="sum"></div>
 <div class="links" id="nav"></div>
 <div id="inBox"></div>
 <div class="row noprint"><button class="pri" id="share">共有リンクを作る</button></div>
 <div id="shareBox"><p class="note" id="shareNote"></p><textarea id="shareUrl" readonly></textarea><div class="row"><button id="shareCopy">コピー</button><button id="shareSend">LINEなどで送る</button><button id="shareClose">閉じる</button></div></div>
-<div class="row noprint"><button id="print">印刷</button><button id="copy">順番リストをコピー</button></div>
+<div class="row noprint"><button id="print">印刷（A4）</button><button id="copy">順番リストをコピー</button></div>
 <ol id="list"></ol>
 </div>
 <div id="map"><div class="warn" id="nomap"><b>地図を読み込めていません</b>このファイルをプレビュー画面で開いていると、地図は表示されません。<br>パソコン：ファイルをダウンロード → ダブルクリックしてChrome/Edge/Safariで開く。<br>スマホ：ダウンロードしたファイルを「ファイル」アプリから開き、共有ボタン →「Safariで開く」/「Chromeで開く」。<br>インターネットにつながっている必要があります。</div></div>
@@ -310,6 +325,7 @@ function render(fit){
  $('sum').textContent=S.stops.length?(S.view?S.view+'さんの分 ':'')+`${S.stops.filter(vis).length}件（地図上 ${n}件・配布済 ${S.stops.filter(s=>vis(s)&&s.done).length}件）`:'';
  $('nav').innerHTML='';
  if(bOn)setTimeout(loadBld,300);
+ if(typeof showHere==='function'&&mePos)showHere();
 }
 $('list').onclick=e=>{
  const b=e.target.closest('button');if(!b)return;const i=+b.closest('li').dataset.i;const a=b.dataset.a;const s=S.stops[i];
@@ -410,7 +426,50 @@ function navLinks(pts){
  $('nav').innerHTML=out.length?'<span style="font-size:13px">Googleマップでナビ：</span>'+out.join(''):'';
 }
 
-$('print').onclick=()=>window.print();
+$('print').onclick=async()=>{
+ const list=S.stops.filter(s=>vis(s)&&s.lat!=null);const d=new Date();
+ $('phead').innerHTML=esc((S.view?S.view+'さんの分':'全員分')+'　'+S.stops.filter(vis).length+'件')+'<small>'+esc(`${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()} 印刷　守山区カレンダー配布`)+'</small>';
+ document.body.classList.add('printing');const m=$('map');m.style.width='718px';m.style.height='567px';map.invalidateSize();
+ const pts=list.map(s=>[s.lat,s.lng]);if(S.start)pts.push([S.start.lat,S.start.lng]);if(pts.length)map.fitBounds(L.latLngBounds(pts).pad(.08));
+ status('印刷の準備中…');await new Promise(r=>{let done=false;const f=()=>{if(!done){done=true;r()}};tile.once('load',f);setTimeout(f,2500)});status('');
+ window.print();
+};
+window.addEventListener('afterprint',()=>{document.body.classList.remove('printing');const m=$('map');m.style.width='';m.style.height='';map.invalidateSize()});
+
+// 現在地
+// 向き：走っている間はGPSの進行方向、止まっている間はiPadのコンパスの向き
+let gpsHead=null,gpsAt=0,compOn=false;
+function setDir(deg){const d=document.getElementById('meDir');if(!d)return;d.style.display='block';d.style.transform=`rotate(${deg}deg)`}
+function onOri(e){if(Date.now()-gpsAt<5000)return;let h=null;
+ if(e.webkitCompassHeading!=null)h=e.webkitCompassHeading;else if(e.absolute&&e.alpha!=null)h=360-e.alpha;
+ if(h!=null){const so=(screen.orientation&&screen.orientation.angle)||window.orientation||0;setDir((h+so+360)%360)}}
+async function startCompass(){if(compOn)return;
+ try{if(window.DeviceOrientationEvent&&typeof DeviceOrientationEvent.requestPermission==='function'){const r=await DeviceOrientationEvent.requestPermission();if(r!=='granted')return}
+  window.addEventListener('deviceorientation',onOri,true);window.addEventListener('deviceorientationabsolute',onOri,true);compOn=true}catch(e){}}
+let meMk=null,meAcc=null,meWatch=null,mePos=null,meFirst=true;
+function nextStop(){return S.stops.find(s=>vis(s)&&s.lat!=null&&!s.done)}
+function showHere(){if(!mePos)return;const n=nextStop();const box=$('here');box.style.display='block';
+ if(!n){box.innerHTML='<b>全部配り終わりました</b>';return}
+ const km=hv(mePos,[n.lat,n.lng]);const dist=km<1?Math.round(km*1000)+'m':km.toFixed(1)+'km';
+ const g=`https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=${mePos[0].toFixed(6)},${mePos[1].toFixed(6)}&destination=${n.lat.toFixed(6)},${n.lng.toFixed(6)}`;
+ const y=`https://map.yahoo.co.jp/route/car?fromLat=${mePos[0].toFixed(6)}&fromLon=${mePos[1].toFixed(6)}&toLat=${n.lat.toFixed(6)}&toLon=${n.lng.toFixed(6)}&from=${encodeURIComponent('現在地')}&to=${encodeURIComponent(n.name||n.addr)}`;
+ box.innerHTML=`次の家：<b>${esc(n.name||n.addr)}</b><br>${esc(n.addr)}<br>ここから直線で約<b>${dist}</b>　<span class="links"><a href="${g}" target="_blank" rel="noopener">Googleでナビ</a><a href="${y}" target="_blank" rel="noopener">Yahoo!で道順</a></span>`}
+$('geoMe').onclick=()=>{
+ if(meWatch!=null){navigator.geolocation.clearWatch(meWatch);meWatch=null;if(meMk)map.removeLayer(meMk);if(meAcc)map.removeLayer(meAcc);meMk=meAcc=null;mePos=null;$('here').style.display='none';$('geoMe').textContent='今いる場所を表示';return}
+ if(!navigator.geolocation){status('この端末では現在地を使えません');return}
+ startCompass();
+ status('現在地を探しています…（許可を求められたら「許可」を押してください）');meFirst=true;
+ meWatch=navigator.geolocation.watchPosition(p=>{mePos=[p.coords.latitude,p.coords.longitude];
+  if(!meMk){meMk=L.marker(mePos,{icon:L.divIcon({className:'',html:'<div class="mew"><div class="dir" id="meDir"></div><div class="me"></div></div>',iconSize:[44,44],iconAnchor:[22,22]}),interactive:false,zIndexOffset:1000}).addTo(map);meAcc=L.circle(mePos,{radius:p.coords.accuracy,color:'#1a73e8',weight:1,fillOpacity:.08,interactive:false}).addTo(map)}
+  else{meMk.setLatLng(mePos);meAcc.setLatLng(mePos).setRadius(p.coords.accuracy)}
+  if(p.coords.heading!=null&&!isNaN(p.coords.heading)&&(p.coords.speed||0)>1.5){gpsHead=p.coords.heading;gpsAt=Date.now();setDir(gpsHead)}
+  if(meFirst){map.setView(mePos,Math.max(map.getZoom(),17));meFirst=false;status('')}
+  $('geoMe').textContent='現在地を消す';showHere()},
+  e=>{status(e.code===1?'現在地の利用が許可されていません。iPadの「設定」→「プライバシーとセキュリティ」→「位置情報サービス」→「Safari」で許可してください':'現在地を取得できませんでした')},
+  {enableHighAccuracy:true,maximumAge:5000,timeout:20000})};
+$('meStart').onclick=()=>{const set=p=>{S.start={addr:'現在地',lat:p[0],lng:p[1]};save();render();status('今いる場所を出発地にしました')};
+ if(mePos)return set(mePos);if(!navigator.geolocation){status('この端末では現在地を使えません');return}
+ navigator.geolocation.getCurrentPosition(p=>set([p.coords.latitude,p.coords.longitude]),()=>status('現在地を取得できませんでした'),{enableHighAccuracy:true,timeout:20000})};
 $('copy').onclick=async()=>{const t=S.stops.map((s,i)=>`${i+1}. ${s.name?s.name+' ':''}${s.addr}${s.memo?'（'+s.memo+'）':''}`).join('\n');try{await navigator.clipboard.writeText(t);status('コピーしました')}catch(e){$('src').value=t;status('コピーできなかったので上の入力欄に出しました')}};
 
 // PDFから文字を取り出す（行ごと）
