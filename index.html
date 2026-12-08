@@ -218,7 +218,7 @@ async function cbTile(x,y){const k=x+'/'+y;if(cbCache.has(k))return cbCache.get(
    const ring=gj.geometry.type==='Polygon'?gj.geometry.coordinates[0]:gj.geometry.type==='MultiPolygon'?gj.geometry.coordinates[0][0]:null;if(!ring)continue;
    let A=0,cx=0,cy=0;for(let j=0;j<ring.length-1;j++){const[x1,y1]=ring[j],[x2,y2]=ring[j+1];const c=x1*y2-x2*y1;A+=c;cx+=(x1+x2)*c;cy+=(y1+y2)*c}
    let lng,lat;if(Math.abs(A)>1e-14){lng=cx/(3*A);lat=cy/(3*A)}else{lng=ring[0][0];lat=ring[0][1]}
-   out.push({lat,lng,no:String(no).replace(/^\*/,''),ring:ring.map(c=>[c[1],c[0]])})}
+   out.push({lat,lng,ku:String(f.properties['地番区域']||''),no:String(no).replace(/^\*/,''),ring:ring.map(c=>[c[1],c[0]])})}
   return out})().catch(e=>{cbFail=true;cbCache.delete(k);return[]});
  cbCache.set(k,pr);return pr}
 async function drawCb(){const my=++cbSeq;const z=map.getZoom();
@@ -266,8 +266,9 @@ function parse(text){
   let addr=c.slice(ai,ae+1).join('');
   if(ai>0&&/^(愛知県|名古屋市|守山区)$/.test(c[ai-1])){addr=c[ai-1]+addr;ai--}
   let name=c.slice(0,ai).join(' ')||pend;const done=dn||(!c.slice(0,ai).length&&pendDone);pend='';pendDone=false;
-  let memo=[...c.slice(ae+1),tel].filter(Boolean).join(' ');
-  out.push({name,addr,memo,done});
+  let rest=c.slice(ae+1);let done2=false;if(rest.some(x=>/^(済|完了|済み)$/.test(x))){done2=true;rest=rest.filter(x=>!/^(済|完了|済み)$/.test(x))}
+  let memo=[...rest,tel].filter(Boolean).join(' ');
+  out.push({name,addr,memo,done:done||done2});
  }
  return out;
 }
@@ -288,7 +289,7 @@ $('geo').onclick=async()=>{
   const r=rows[i];status(`住所を探しています… ${i+1}/${rows.length}`);
   const same=S.stops.find(x=>x.addr===r.addr&&x.name===r.name);if(same){if(r.done)same.done=true;continue}
   const st={id:Date.now()+'-'+i,name:r.name,addr:r.addr,memo:r.memo,q:normAddr(r.addr),lat:null,lng:null,done:!!r.done};
-  try{const g=await geocode(st.q);if(g){st.lat=g.lat;st.lng=g.lng;st.hit=g.hit;ok++}else ng++}catch(e){ng++}
+  try{const g=await geocode(st.q);if(g){st.lat=g.lat;st.lng=g.lng;st.hit=g.hit;ok++;try{await refineChiban(st)}catch(e){}}else ng++}catch(e){ng++}
   S.stops.push(st);await sleep(150);
  }
  save();render(true);$('geo').disabled=false;$('src').value='';
@@ -319,7 +320,7 @@ function render(fit){
    L.marker([s.lat,s.lng],{icon:icon(num,s.done?'done':(s.who==='B'?'B':'')),draggable:true}).bindPopup(`<b>${num}. ${esc(s.name||s.addr)}</b><br>${esc(s.addr)}<br>${esc(s.memo)}`).on('dragend',e=>{const p=e.target.getLatLng();s.lat=p.lat;s.lng=p.lng;s.bld=null;s.bldKey=null;save();render()}).addTo(layer)}
   const ym=has?`<a href="https://map.yahoo.co.jp/?lat=${s.lat.toFixed(6)}&lon=${s.lng.toFixed(6)}&zoom=18&maptype=twoTones" target="_blank" rel="noopener">Yahoo!マップ</a>`:'';
   let yr='';if(has){if(prev)yr=` <a href="https://map.yahoo.co.jp/route/car?fromLat=${prev[0].toFixed(6)}&fromLon=${prev[1].toFixed(6)}&toLat=${s.lat.toFixed(6)}&toLon=${s.lng.toFixed(6)}&from=${encodeURIComponent(prev[2]||'出発地')}&to=${encodeURIComponent(s.name||s.addr)}" target="_blank" rel="noopener">ここまでの道順(Yahoo!)</a>`;prev=[s.lat,s.lng,s.name||s.addr]}
-  return `<li class="${s.done?'done':''} ${has?'':'ng'}" data-i="${i}"><div class="n">${num}</div><div class="t"><b>${s.who?`<span class="tag ${s.who}">${s.who}</span>`:''}${esc(s.name||s.addr)}</b><small>${esc(s.addr)}${s.memo?' ・ '+esc(s.memo):''}</small>${s.hit?`<small>検索結果：${esc(s.hit)}</small>`:''}<small class="links">${ym}${yr}${has?'':' 見つかりません'}</small></div><div class="ops noprint"><button data-a="up" title="上へ">▲</button><button data-a="dn" title="下へ">▼</button><button data-a="who">担当</button><button data-a="done">${s.done?'戻す':'済'}</button>${has?'':'<button data-a="pick">地図で指定</button>'}<button data-a="del" title="削除">×</button></div></li>`;
+  return `<li class="${s.done?'done':''} ${has?'':'ng'}" data-i="${i}"><div class="n">${num}</div><div class="t"><b>${s.who?`<span class="tag ${s.who}">${s.who}</span>`:''}${esc(s.name||s.addr)}</b><small>${esc(s.addr)}${s.memo?' ・ '+esc(s.memo):''}</small>${s.hit?`<small>検索結果：${esc(s.hit)}${s.approx?' （おおよその位置。ピンを家までドラッグしてください）':''}</small>`:''}<small class="links">${ym}${yr}${has?'':' 見つかりません'}</small></div><div class="ops noprint"><button data-a="up" title="上へ">▲</button><button data-a="dn" title="下へ">▼</button><button data-a="who">担当</button><button data-a="done">${s.done?'戻す':'済'}</button>${has?'':'<button data-a="pick">地図で指定</button>'}<button data-a="del" title="削除">×</button></div></li>`;
  }).join('');
  if(line){map.removeLayer(line);line=null}
  if(fit&&pts.length)map.fitBounds(L.latLngBounds(pts.concat(S.start?[[S.start.lat,S.start.lng]]:[])).pad(.1));
@@ -359,6 +360,33 @@ async function loadBld(){
    s.bld=best?best.map(q=>[Math.round(q[0]*1e6)/1e6,Math.round(q[1]*1e6)/1e6]):null;s.bldKey=s.lat.toFixed(6)+','+s.lng.toFixed(6)}
   save();bBusy=false;render();
  }catch(e){setTimeout(()=>bBusy=false,60000);status('建物の形を取得できませんでした（時間をおいて再度お試しください）')}
+}
+
+// 「○○町123番地」のような地番の住所は、法務省の地図で同じ地番の土地を探して、その真ん中にピンを置く
+const normNo=t=>String(t).replace(/番地?の?/g,'-').replace(/の/g,'-').replace(/号/g,'').replace(/-+$/,'').split('-').filter(Boolean).map(x=>x.replace(/^0+(?=\d)/,'')).join('-');
+async function refineChiban(st){
+ const m=z2h(st.addr).replace(/\s/g,'').match(/^(?:愛知県)?(?:名古屋市)?(?:守山区)?(.+?)(\d+(?:番地?)?(?:(?:の|-)\d+)*)(?:番地)?(?:\(|（|$)/);
+ if(!m)return;
+ const town=m[1].replace(/[一二三四五六七八九十]+丁目|\d+丁目/,''),cho=(m[1].match(/([一二三四五六七八九十]+|\d+)丁目/)||[])[1]||'';
+ const want=normNo(m[2]);if(!want)return;
+ const tn=town.replace(/町$/,'');
+ const n=2**16,tx=Math.floor((st.lng+180)/360*n),r=st.lat*Math.PI/180,ty=Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n);
+ const jobs=[];for(let dx=-2;dx<=2;dx++)for(let dy=-2;dy<=2;dy++)jobs.push(cbTile(tx+dx,ty+dy));
+ const all=(await Promise.all(jobs)).flat();
+ let hits=all.filter(c=>normNo(c.no)===want&&(!c.ku||c.ku.includes(tn)));
+ if(cho){const kanji='〇一二三四五六七八九';const ck=/^\d+$/.test(cho)?String(cho).split('').map(d=>kanji[d]).join(''):cho;const h2=hits.filter(c=>c.ku.includes(ck+'丁目')||c.ku.includes(cho+'丁目'));if(h2.length)hits=h2}
+ if(!hits.length){st.approx=true;return}
+ hits.sort((a,b)=>hv([st.lat,st.lng],[a.lat,a.lng])-hv([st.lat,st.lng],[b.lat,b.lng]));
+ st.lat=hits[0].lat;st.lng=hits[0].lng;st.hit=(st.hit||'')+' → 地番'+hits[0].no+'の土地';st.approx=false;
+}
+
+async function geocodeMissing(){
+ const miss=S.stops.filter(s=>s.lat==null&&!s.tried);if(!miss.length)return;let ok=0;
+ for(let i=0;i<miss.length;i++){const st=miss[i];status(`住所を探しています… ${i+1}/${miss.length}`);st.tried=true;
+  try{const g=await geocode(st.q||normAddr(st.addr));if(g){st.lat=g.lat;st.lng=g.lng;st.hit=g.hit;ok++;try{await refineChiban(st)}catch(e){}}}catch(e){}
+  if(i%5===4){save();render()}await sleep(150)}
+ save();render(true);const ap=S.stops.filter(s=>s.approx).length;
+ status(`${ok}件を地図に置きました`+(miss.length-ok?`。${miss.length-ok}件は見つかりませんでした（リストの「地図で指定」で置けます）`:'')+(ap?`。${ap}件はおおよその位置です`:''));
 }
 
 // 距離（直線）
@@ -566,7 +594,7 @@ $('shareClose').onclick=()=>$('shareBox').style.display='none';
  const box=$('inBox');box.style.display='block';
  box.innerHTML=`<b>共有された住所録が届いています（${inc.length}件）</b><p class="note">今このiPadに入っている住所録（${S.stops.length}件）をどうしますか？</p><div class="row"><button class="pri" id="inRep">置き換える</button><button id="inAdd">今のものに追加</button><button id="inNo">読み込まない</button></div>`;
  const fin=rep=>{S.stops=rep?inc:S.stops.concat(inc);if(rep&&o.st)S.start={addr:o.st[0],lat:o.st[1],lng:o.st[2]};if(rep)S.round=!!o.r;S.view='';$('round').checked=S.round;save();render(true);box.style.display='none';status(`${inc.length}件を読み込みました`)};
- $('inRep').onclick=()=>fin(true);$('inAdd').onclick=()=>fin(false);$('inNo').onclick=()=>box.style.display='none';
+ $('inRep').onclick=()=>{fin(true);geocodeMissing()};$('inAdd').onclick=()=>{fin(false);geocodeMissing()};$('inNo').onclick=()=>box.style.display='none';
 })();
 render(true);
 }
