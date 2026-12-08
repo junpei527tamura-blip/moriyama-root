@@ -62,10 +62,10 @@ ol#list{list-style:none;padding:0;margin:0}
 <p class="note">番地は拡大すると出ます（街区番号は少し拡大、号はさらに拡大）（住居表示の地区のみ。大字の地域には出ません）。Yahoo!マップの2色表示で見たいときは、各ピンの「Yahoo!マップ」リンクから開けます。</p>
 
 <h2>2. 住所録を入れる</h2>
-<p class="note">1行に1件。「名前,住所,メモ」のCSVでも、住所だけでもOKです。CSVファイル（Excel保存のShift_JISも可）・Excelファイルも読み込めます。「名古屋市守山区」は省略できます。</p>
+<p class="note">PDFの住所録はファイルをそのまま読み込むか、文字をコピーして貼り付けてください。1行に1件。「名前,住所,メモ」のCSVでも、住所だけでもOKです。CSVファイル（Excel保存のShift_JISも可）・Excelファイルも読み込めます。「名古屋市守山区」は省略できます。</p>
 <textarea id="src" placeholder="例）&#10;山田様,小幡1丁目3-1,2部&#10;大森2丁目"></textarea>
 <div class="row">
-<input type="file" id="file" accept=".csv,.txt,.tsv,.xlsx,.xls">
+<input type="file" id="file" accept=".pdf,.csv,.txt,.tsv,.xlsx,.xls">
 </div>
 <div class="row">
 <button class="pri" id="geo">地図に置く</button>
@@ -193,14 +193,28 @@ function normAddr(a){
  if(/^守山区/.test(a))return '名古屋市'+a;
  return '名古屋市守山区'+a;
 }
+function z2h(t){return t.replace(/[０-９Ａ-Ｚａ-ｚ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/[－ー−‐―‑–—の](?=\d)/g,(m,o,str)=>/\d/.test(str[o-1]||'')?'-':m).replace(/[，]/g,',').replace(/　/g,' ')}
+const isAddr=x=>/守山区|大字|字.+\d|名古屋市|丁目|番地?|\d+-\d+|^(大字)?[^\d\s]{1,6}\d/.test(x)&&/\d/.test(x);
+const TEL=/(0\d{1,4}-\d{1,4}-\d{3,4})/;
 function parse(text){
- return text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean).map(l=>{
-  const c=l.split(/\t|,|，/).map(x=>x.trim().replace(/^"|"$/g,''));
-  let name='',addr='',memo='';
-  if(c.length===1)addr=c[0];
-  else{const i=c.findIndex(x=>/丁目|番|号|町|\d+-\d+|区|市/.test(x));const ai=i<0?1:i;addr=c[ai];name=c.slice(0,ai).join(' ');memo=c.slice(ai+1).join(' ')}
-  return{name,addr,memo};
- }).filter(r=>r.addr&&!/^(住所|address)$/i.test(r.addr));
+ const out=[];let pend='';
+ for(let l of z2h(text).split(/\r?\n/)){
+  l=l.replace(/〒?\s*\d{3}-\d{4}/,'').replace(/^\s*\d+[\.．、)）]?\s+(?=\D)/,'').trim();
+  if(!l||/^(住所|address|氏名|名前|No\.?)$/i.test(l))continue;
+  let tel='';const tm=l.match(TEL);if(tm){tel=tm[1];l=l.replace(TEL,'').trim()}
+  let c=l.split(/\t|,/).map(x=>x.trim().replace(/^"|"$/g,'')).filter(x=>x!=='');
+  if(c.length<=1)c=l.split(/\s+/);
+  let ai=c.findIndex(isAddr);
+  if(ai<0){if(!tel&&l.length<=20){pend=pend?pend+' '+l:l}continue} // 名前だけの行は次の住所に付ける
+  // 住所が空白で分かれていたらつなぐ（例：守山区 小幡1丁目 3-1）
+  let ae=ai;while(ae+1<c.length&&/^[\d\-]+(丁目|番地?|号)?([\d\-]+(番地?|号)?)*$/.test(c[ae+1]))ae++;
+  let addr=c.slice(ai,ae+1).join('');
+  if(ai>0&&/^(愛知県|名古屋市|守山区)$/.test(c[ai-1])){addr=c[ai-1]+addr;ai--}
+  let name=c.slice(0,ai).join(' ')||pend;pend='';
+  let memo=[...c.slice(ae+1),tel].filter(Boolean).join(' ');
+  out.push({name,addr,memo});
+ }
+ return out;
 }
 async function geocode(q){
  const r=await fetch('https://msearch.gsi.go.jp/address-search/AddressSearch?q='+encodeURIComponent(q));
@@ -337,9 +351,23 @@ function navLinks(pts){
 $('print').onclick=()=>window.print();
 $('copy').onclick=async()=>{const t=S.stops.map((s,i)=>`${i+1}. ${s.name?s.name+' ':''}${s.addr}${s.memo?'（'+s.memo+'）':''}`).join('\n');try{await navigator.clipboard.writeText(t);status('コピーしました')}catch(e){$('src').value=t;status('コピーできなかったので上の入力欄に出しました')}};
 
+// PDFから文字を取り出す（行ごと）
+async function pdfText(buf){
+ if(!window.pdfjsLib){await new Promise((ok,ng)=>{const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';sc.onload=ok;sc.onerror=ng;document.head.appendChild(sc)});
+  pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'}
+ const doc=await pdfjsLib.getDocument({data:new Uint8Array(buf),cMapUrl:'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',cMapPacked:true}).promise;
+ const lines=[];
+ for(let i=1;i<=doc.numPages;i++){const tc=await (await doc.getPage(i)).getTextContent();const rows=[];
+  for(const it of tc.items){if(!it.str.trim())continue;const y=it.transform[5],x=it.transform[4];let r=rows.find(r=>Math.abs(r.y-y)<3);if(!r){r={y,its:[]};rows.push(r)}r.its.push({x,s:it.str,w:it.width})}
+  rows.sort((a,b)=>b.y-a.y);
+  for(const r of rows){r.its.sort((a,b)=>a.x-b.x);let t='',ex=null;for(const it of r.its){if(ex!=null&&it.x-ex>8)t+='\t';t+=it.s;ex=it.x+it.w}lines.push(t)}}
+ return lines.join('\n');
+}
+
 $('file').onchange=async e=>{
  const f=e.target.files[0];if(!f)return;const buf=await f.arrayBuffer();
  if(/\.xlsx?$/i.test(f.name)&&window.XLSX){const wb=XLSX.read(buf);const ws=wb.Sheets[wb.SheetNames[0]];$('src').value=XLSX.utils.sheet_to_csv(ws).split('\n').filter(l=>l.replace(/,/g,'').trim()).join('\n')}
+ else if(/\.pdf$/i.test(f.name)){status('PDFを読んでいます…');try{$('src').value=await pdfText(buf)}catch(err){status('PDFを読めませんでした。PDFの文字を選んでコピーし、上の欄に貼り付けてください');return}}
  else{let t=new TextDecoder('utf-8').decode(buf);if(t.includes('�'))t=new TextDecoder('shift_jis').decode(buf);$('src').value=t}
  status('読み込みました。「地図に置く」を押してください');
 };
