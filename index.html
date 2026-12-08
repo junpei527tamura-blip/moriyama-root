@@ -77,10 +77,10 @@ ol#list{list-style:none;padding:0;margin:0}
 <p class="note">番地は拡大すると出ます。「○丁目○番○号」の地区は街区番号と号、「川村町123」のような地番の地区は地番（登記の番号）と土地の区切り（点線）を出します。Yahoo!マップの2色表示で見たいときは、各ピンの「Yahoo!マップ」リンクから開けます。</p>
 
 <h2>2. 住所録を入れる</h2>
-<p class="note">PDFの住所録はファイルをそのまま読み込むか、文字をコピーして貼り付けてください。1行に1件。「名前,住所,メモ」のCSVでも、住所だけでもOKです。CSVファイル（Excel保存のShift_JISも可）・Excelファイルも読み込めます。「名古屋市守山区」は省略できます。</p>
+<p class="note">PDFは複数まとめて選べます（赤線が引いてある住所は「済」になります）。PDFの住所録はファイルをそのまま読み込むか、文字をコピーして貼り付けてください。1行に1件。「名前,住所,メモ」のCSVでも、住所だけでもOKです。CSVファイル（Excel保存のShift_JISも可）・Excelファイルも読み込めます。「名古屋市守山区」は省略できます。</p>
 <textarea id="src" placeholder="例）&#10;山田様,小幡1丁目3-1,2部&#10;大森2丁目"></textarea>
 <div class="row">
-<input type="file" id="file" accept=".pdf,.csv,.txt,.tsv,.xlsx,.xls">
+<input type="file" id="file" multiple accept=".pdf,.csv,.txt,.tsv,.xlsx,.xls">
 </div>
 <div class="row">
 <button class="pri" id="geo">地図に置く</button>
@@ -251,22 +251,23 @@ function z2h(t){return t.replace(/[０-９Ａ-Ｚａ-ｚ]/g,c=>String.fromCharCo
 const isAddr=x=>/守山区|大字|字.+\d|名古屋市|丁目|番地?|\d+-\d+|^(大字)?[^\d\s]{1,6}\d/.test(x)&&/\d/.test(x);
 const TEL=/(0\d{1,4}-\d{1,4}-\d{3,4})/;
 function parse(text){
- const out=[];let pend='';
+ const out=[];let pend='',pendDone=false;
  for(let l of z2h(text).split(/\r?\n/)){
   l=l.replace(/〒?\s*\d{3}-\d{4}/,'').replace(/^\s*\d+[\.．、)）]?\s+(?=\D)/,'').trim();
+  let dn=false;if(l.includes('【済】')){dn=true;l=l.replace(/【済】/g,'').trim()}
   if(!l||/^(住所|address|氏名|名前|No\.?)$/i.test(l))continue;
   let tel='';const tm=l.match(TEL);if(tm){tel=tm[1];l=l.replace(TEL,'').trim()}
   let c=l.split(/\t|,/).map(x=>x.trim().replace(/^"|"$/g,'')).filter(x=>x!=='');
   if(c.length<=1)c=l.split(/\s+/);
   let ai=c.findIndex(isAddr);
-  if(ai<0){if(!tel&&l.length<=20){pend=pend?pend+' '+l:l}continue} // 名前だけの行は次の住所に付ける
+  if(ai<0){if(!tel&&l.length<=20){pend=pend?pend+' '+l:l;pendDone=pendDone||dn}continue} // 名前だけの行は次の住所に付ける
   // 住所が空白で分かれていたらつなぐ（例：守山区 小幡1丁目 3-1）
   let ae=ai;while(ae+1<c.length&&/^[\d\-]+(丁目|番地?|号)?([\d\-]+(番地?|号)?)*$/.test(c[ae+1]))ae++;
   let addr=c.slice(ai,ae+1).join('');
   if(ai>0&&/^(愛知県|名古屋市|守山区)$/.test(c[ai-1])){addr=c[ai-1]+addr;ai--}
-  let name=c.slice(0,ai).join(' ')||pend;pend='';
+  let name=c.slice(0,ai).join(' ')||pend;const done=dn||(!c.slice(0,ai).length&&pendDone);pend='';pendDone=false;
   let memo=[...c.slice(ae+1),tel].filter(Boolean).join(' ');
-  out.push({name,addr,memo});
+  out.push({name,addr,memo,done});
  }
  return out;
 }
@@ -285,7 +286,8 @@ $('geo').onclick=async()=>{
  $('geo').disabled=true;let ok=0,ng=0;
  for(let i=0;i<rows.length;i++){
   const r=rows[i];status(`住所を探しています… ${i+1}/${rows.length}`);
-  const st={id:Date.now()+'-'+i,name:r.name,addr:r.addr,memo:r.memo,q:normAddr(r.addr),lat:null,lng:null,done:false};
+  const same=S.stops.find(x=>x.addr===r.addr&&x.name===r.name);if(same){if(r.done)same.done=true;continue}
+  const st={id:Date.now()+'-'+i,name:r.name,addr:r.addr,memo:r.memo,q:normAddr(r.addr),lat:null,lng:null,done:!!r.done};
   try{const g=await geocode(st.q);if(g){st.lat=g.lat;st.lng=g.lng;st.hit=g.hit;ok++}else ng++}catch(e){ng++}
   S.stops.push(st);await sleep(150);
  }
@@ -473,31 +475,68 @@ $('meStart').onclick=()=>{const set=p=>{S.start={addr:'現在地',lat:p[0],lng:p
 $('copy').onclick=async()=>{const t=S.stops.map((s,i)=>`${i+1}. ${s.name?s.name+' ':''}${s.addr}${s.memo?'（'+s.memo+'）':''}`).join('\n');try{await navigator.clipboard.writeText(t);status('コピーしました')}catch(e){$('src').value=t;status('コピーできなかったので上の入力欄に出しました')}};
 
 // PDFから文字を取り出す（行ごと）
+let pdfReady=null;
+function pdfLib(){if(pdfReady)return pdfReady;pdfReady=(async()=>{
+ await new Promise((ok,ng)=>{const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';sc.onload=ok;sc.onerror=ng;document.head.appendChild(sc)});
+ // 別サイトのWorkerは直接使えないので、同じページ内のblob URLにして読み込む
+ try{const wt=await (await fetch('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js')).text();pdfjsLib.GlobalWorkerOptions.workerSrc=URL.createObjectURL(new Blob([wt],{type:'text/javascript'}))}
+ catch(e){pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'}
+ return pdfjsLib})();pdfReady.catch(()=>pdfReady=null);return pdfReady}
+const isRed=c=>{if(!c)return false;let r,g,b;if(typeof c==='string'){const m=c.match(/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i);if(!m)return false;[r,g,b]=[1,2,3].map(i=>parseInt(m[i],16))}else{[r,g,b]=c;if(r<=1&&g<=1&&b<=1&&(r>0||g>0||b>0)){r*=255;g*=255;b*=255}}return r>=150&&g<120&&b<120&&r-Math.max(g,b)>70};
+const mul=(m,n)=>[m[0]*n[0]+m[2]*n[1],m[1]*n[0]+m[3]*n[1],m[0]*n[2]+m[2]*n[3],m[1]*n[2]+m[3]*n[3],m[0]*n[4]+m[2]*n[5]+m[4],m[1]*n[4]+m[3]*n[5]+m[5]];
+const app=(m,x,y)=>[m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5]];
+// ページ内の赤い線（書き込み注釈・PDFに描かれた線）を、点の並び（線分）として集める
+async function redStrokes(page){
+ const out=[];const P=pdfjsLib.OPS;
+ try{for(const an of await page.getAnnotations()){if(!isRed(an.color))continue;
+   if(an.inkLists&&an.inkLists.length){for(const l of an.inkLists)out.push(l.map(p=>Array.isArray(p)?p:[p.x,p.y]))}
+   else if(an.quadPoints&&an.quadPoints.length){const q=an.quadPoints;if(typeof q[0]==='number'){for(let i=0;i+7<q.length;i+=8)out.push([[q[0+i],(q[1+i]+q[5+i])/2],[q[2+i],(q[3+i]+q[7+i])/2]])}else for(const qq of q)out.push([[qq[0].x,(qq[0].y+qq[2].y)/2],[qq[1].x,(qq[1].y+qq[3].y)/2]])}
+   else if(an.lineCoordinates)out.push([[an.lineCoordinates[0],an.lineCoordinates[1]],[an.lineCoordinates[2],an.lineCoordinates[3]]]);
+   else if(an.rect){const r=an.rect;out.push([[r[0],(r[1]+r[3])/2],[r[2],(r[1]+r[3])/2]])}}}catch(e){}
+ try{const ol=await page.getOperatorList();let ctm=[1,0,0,1,0,0];const st=[];let sc=null,fc=null,path=[];
+  for(let i=0;i<ol.fnArray.length;i++){const f=ol.fnArray[i],a=ol.argsArray[i];
+   if(f===P.save)st.push({ctm,sc,fc});else if(f===P.restore){const o=st.pop();if(o)({ctm,sc,fc}=o)}
+   else if(f===P.transform)ctm=mul(ctm,a);
+   else if(f===P.setStrokeRGBColor)sc=a.length===1?a[0]:a;else if(f===P.setFillRGBColor)fc=a.length===1?a[0]:a;
+   else if(f===P.setStrokeGray||f===P.setStrokeCMYKColor)sc=null;else if(f===P.setFillGray||f===P.setFillCMYKColor)fc=null;
+   else if(f===P.constructPath){const ops=a[0],c=a[1];let k=0,cur=[];path=[];
+    for(const op of ops){if(op===P.rectangle){const[x,y,w,h]=c.slice(k,k+4);k+=4;path.push([app(ctm,x,y+h/2),app(ctm,x+w,y+h/2)].concat(Math.abs(h)>6?[app(ctm,x,y),app(ctm,x+w,y+h)]:[]))}
+     else if(op===P.moveTo){cur=[app(ctm,c[k],c[k+1])];path.push(cur);k+=2}else if(op===P.lineTo){cur.push(app(ctm,c[k],c[k+1]));k+=2}
+     else if(op===P.curveTo){cur.push(app(ctm,c[k+4],c[k+5]));k+=6}else if(op===P.curveTo2||op===P.curveTo3){cur.push(app(ctm,c[k+2],c[k+3]));k+=4}}
+    const nx=ol.fnArray[i+1];
+    const stroke=[P.stroke,P.closeStroke,P.fillStroke,P.eoFillStroke,P.closeFillStroke,P.closeEOFillStroke].includes(nx),fill=[P.fill,P.eoFill].includes(nx);
+    if((stroke&&isRed(sc))||(fill&&isRed(fc)))for(const pp of path)if(pp.length>=2)out.push(pp)}}}catch(e){}
+ return out}
 async function pdfText(buf){
- if(!window.pdfjsLib){await new Promise((ok,ng)=>{const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';sc.onload=ok;sc.onerror=ng;document.head.appendChild(sc)});
-  // 別サイトのWorkerは直接使えないので、同じページ内のblob URLにして読み込む
-  try{const wt=await (await fetch('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js')).text();pdfjsLib.GlobalWorkerOptions.workerSrc=URL.createObjectURL(new Blob([wt],{type:'text/javascript'}))}
-  catch(e){pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'}}
+ await pdfLib();
  const doc=await pdfjsLib.getDocument({data:new Uint8Array(buf),cMapUrl:'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',cMapPacked:true}).promise;
- const lines=[];
- for(let i=1;i<=doc.numPages;i++){status(`PDFを読んでいます… ${i}/${doc.numPages}ページ`);const tc=await (await doc.getPage(i)).getTextContent();const rows=[];
-  for(const it of tc.items){if(!it.str.trim())continue;const y=it.transform[5],x=it.transform[4];let r=rows.find(r=>Math.abs(r.y-y)<3);if(!r){r={y,its:[]};rows.push(r)}r.its.push({x,s:it.str,w:it.width})}
+ const lines=[];let red=0;
+ for(let i=1;i<=doc.numPages;i++){status(`PDFを読んでいます… ${i}/${doc.numPages}ページ`);const page=await doc.getPage(i);const tc=await page.getTextContent();const rows=[];
+  for(const it of tc.items){if(!it.str.trim())continue;const y=it.transform[5],x=it.transform[4],h=it.height||Math.abs(it.transform[3])||10;let r=rows.find(r=>Math.abs(r.y-y)<3);if(!r){r={y,h,its:[]};rows.push(r)}r.h=Math.max(r.h,h);r.its.push({x,s:it.str,w:it.width})}
   rows.sort((a,b)=>b.y-a.y);
-  for(const r of rows){r.its.sort((a,b)=>a.x-b.x);let t='',ex=null;for(const it of r.its){if(ex!=null&&it.x-ex>8)t+='\t';t+=it.s;ex=it.x+it.w}lines.push(t)}}
- return lines.join('\n');
-}
-
+  // 赤線が文字の行に重なっていたら、その行を「済」にする
+  const strokes=await redStrokes(page);
+  for(const r of rows){const x0=Math.min(...r.its.map(t=>t.x)),x1=Math.max(...r.its.map(t=>t.x+t.w));
+   const lo=r.y-Math.max(3,r.h*.45),hi=r.y+r.h*.9;
+   for(const pl of strokes){let n=0;for(let j=0;j<pl.length;j++){const[px,py]=pl[j];if(py>=lo&&py<=hi&&px>=x0-15&&px<=x1+15)n++;
+     if(j>0){const[qx,qy]=pl[j-1];const my=(py+qy)/2,mx=(px+qx)/2;if(Math.abs(py-qy)<r.h&&my>=lo&&my<=hi&&Math.max(px,qx)>=x0&&Math.min(px,qx)<=x1&&Math.abs(px-qx)>10)n+=2}}
+    if(n>=2){r.red=true;break}}}
+  for(const r of rows){r.its.sort((a,b)=>a.x-b.x);let t='',ex=null;for(const it of r.its){if(ex!=null&&it.x-ex>8)t+='\t';t+=it.s;ex=it.x+it.w}if(r.red)red++;lines.push((r.red?'【済】':'')+t)}}
+ return{text:lines.join('\n'),red}}
 $('file').onchange=async e=>{
- const f=e.target.files[0];if(!f)return;const buf=await f.arrayBuffer();
- if(/\.xlsx?$/i.test(f.name)&&window.XLSX){const wb=XLSX.read(buf);const ws=wb.Sheets[wb.SheetNames[0]];$('src').value=XLSX.utils.sheet_to_csv(ws).split('\n').filter(l=>l.replace(/,/g,'').trim()).join('\n')}
- else if(/\.pdf$/i.test(f.name)){status('PDFを読んでいます…');try{const t=await Promise.race([pdfText(buf),new Promise((_,ng)=>setTimeout(()=>ng(new Error('timeout')),60000))]);
-  if(!t.replace(/\s/g,'')){status('このPDFには文字が入っていません（スキャンした画像のPDFのようです）。住所を手で入力するか、文字の入ったPDFやExcelをもらってください');e.target.value='';return}
-  $('src').value=t}catch(err){status('PDFを読めませんでした（'+(err&&err.message||err)+'）。PDFの文字を選んでコピーし、上の欄に貼り付けてください');e.target.value='';return}}
- else{let t=new TextDecoder('utf-8').decode(buf);if(t.includes('�'))t=new TextDecoder('shift_jis').decode(buf);$('src').value=t}
+ const files=[...e.target.files];if(!files.length)return;const texts=[];let red=0,ng=[];
+ for(const[fi,f]of files.entries()){const buf=await f.arrayBuffer();const tag=files.length>1?`（${fi+1}/${files.length}：${f.name}）`:'';
+  try{
+   if(/\.xlsx?$/i.test(f.name)&&window.XLSX){const wb=XLSX.read(buf);const ws=wb.Sheets[wb.SheetNames[0]];texts.push(XLSX.utils.sheet_to_csv(ws).split('\n').filter(l=>l.replace(/,/g,'').trim()).join('\n'))}
+   else if(/\.pdf$/i.test(f.name)){status('PDFを読んでいます…'+tag);const r=await Promise.race([pdfText(buf),new Promise((_,no)=>setTimeout(()=>no(new Error('時間切れ')),90000))]);
+    if(!r.text.replace(/[\s【済】]/g,'')){ng.push(f.name+'：文字が入っていない（画像の）PDF');continue}texts.push(r.text);red+=r.red}
+   else{let t=new TextDecoder('utf-8').decode(buf);if(t.includes('�'))t=new TextDecoder('shift_jis').decode(buf);texts.push(t)}
+  }catch(err){ng.push(f.name+'：'+(err&&err.message||err))}}
  e.target.value='';
- const n=parse($('src').value).length;
- if(!n){status('ファイルは読めましたが、住所が見つかりませんでした。入力欄の中身を確認してください');return}
- status(`${n}件の住所が見つかりました。地図に置いています…`);$('geo').click();
+ $('src').value=texts.join('\n');
+ const rows=parse($('src').value),n=rows.length,dn=rows.filter(r=>r.done).length;
+ if(!n){status((ng.length?'読めなかったファイル：'+ng.join('、')+'。':'')+'住所が見つかりませんでした。PDFの文字を選んでコピーし、上の欄に貼り付けてみてください');return}
+ status(`${files.length}ファイルから${n}件の住所（うち赤線＝済 ${dn}件）が見つかりました。地図に置いています…`+(ng.length?'　読めなかったファイル：'+ng.join('、'):''));$('geo').click();
 };
 $('view').onchange=e=>{S.view=e.target.value;save();render(true)};
 $('split').onclick=()=>{const pl=S.stops.filter(s=>s.lat!=null);if(pl.length<2){status('地図上に2件以上必要です');return}
