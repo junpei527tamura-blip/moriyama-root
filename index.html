@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>守山区 カレンダー配布ルート</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--ink:#111;--mut:#666;--line:#ccc;--bg:#fff;--acc:#111}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{font:15px/1.5 "Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;color:var(--ink);background:var(--bg);display:grid;grid-template-columns:380px 1fr;height:100vh}
+#side{overflow-y:auto;border-right:1px solid var(--line);padding:14px 16px 40px}
+#map{height:100%;background:#eee}
+h1{font-size:19px;margin:0 0 4px}
+h2{font-size:14px;margin:18px 0 6px;border-bottom:2px solid var(--ink);padding-bottom:2px}
+p.note{color:var(--mut);font-size:12.5px;margin:4px 0}
+textarea{width:100%;height:130px;font:14px/1.4 inherit;font-family:inherit;padding:6px;border:1px solid var(--line)}
+input[type=text]{width:100%;font-size:15px;padding:6px;border:1px solid var(--line)}
+button,select{font:inherit;font-size:14px;padding:7px 10px;border:1px solid var(--ink);background:#fff;color:var(--ink);cursor:pointer;border-radius:3px;min-height:36px}
+button.pri{background:var(--ink);color:#fff}
+button:disabled{opacity:.4;cursor:default}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
+#status{font-size:13px;margin:6px 0;min-height:1.4em}
+#sum{font-size:14px;font-weight:bold}
+ol#list{list-style:none;padding:0;margin:0}
+#list li{display:grid;grid-template-columns:30px 1fr auto;gap:6px;align-items:start;padding:6px 0;border-bottom:1px solid #eee}
+#list li.done .t{text-decoration:line-through;color:#999}
+#list li.ng .n{background:#fff;color:#c00;border-color:#c00}
+.n{width:26px;height:26px;border-radius:50%;background:var(--ink);color:#fff;border:2px solid var(--ink);display:grid;place-items:center;font-size:12px;font-weight:bold}
+.t b{display:block;font-size:14px}.t small{color:var(--mut);display:block;font-size:12px}
+.ops{display:flex;gap:2px}.ops button{padding:2px 6px;min-height:28px;font-size:12px}
+.links a{display:inline-block;margin:3px 6px 3px 0;color:var(--ink)}
+.pin{width:26px;height:26px;border-radius:50%;background:#111;color:#fff;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.6);display:grid;place-items:center;font:bold 12px sans-serif}
+.pin.done{background:#aaa}.pin.start{background:#fff;color:#111;border-color:#111;width:30px;height:30px}
+.warn{position:absolute;z-index:1000;left:12px;right:12px;top:12px;max-width:520px;margin:auto;background:#fff;border:2px solid #111;padding:12px 14px;font-size:14px;line-height:1.6}.warn b{display:block;font-size:16px;margin-bottom:4px}#map{position:relative}
+.leaflet-tile-pane.mono{filter:grayscale(1)}
+.leaflet-tile-pane.two{filter:grayscale(1) contrast(1.6) brightness(1.08)}
+@media(max-width:800px){body{grid-template-columns:1fr;grid-template-rows:55vh auto;height:auto}#map{height:55vh;order:-1}#side{border:0}}
+@media print{body{display:block;height:auto}#side{border:0}#side .noprint{display:none}#map{height:60vh;page-break-after:always}}
+</style>
+</head>
+<body>
+<div id="side">
+<h1>守山区 カレンダー配布ルート</h1>
+<p class="note">住所を読み込むと地図にピンを立て、車で回る順番を計算します。データはこのブラウザの中だけに保存されます。</p>
+
+<div class="noprint">
+<h2>1. 地図の見た目</h2>
+<div class="row">
+<select id="style">
+<option value="gsi-two">国土地理院・2色風（くっきり）</option>
+<option value="gsi-mono">国土地理院・モノクロ</option>
+<option value="carto">CARTO・ライトグレー</option>
+<option value="osm-mono">OpenStreetMap・モノクロ</option>
+</select>
+</div>
+<p class="note">Yahoo!マップの2色表示で見たいときは、各ピンの「Yahoo!マップ」リンクから開けます。</p>
+
+<h2>2. 住所録を入れる</h2>
+<p class="note">1行に1件。「名前,住所,メモ」のCSVでも、住所だけでもOKです。CSVファイル（Excel保存のShift_JISも可）・Excelファイルも読み込めます。「名古屋市守山区」は省略できます。</p>
+<textarea id="src" placeholder="例）&#10;山田様,小幡1丁目3-1,2部&#10;大森2丁目"></textarea>
+<div class="row">
+<input type="file" id="file" accept=".csv,.txt,.tsv,.xlsx,.xls">
+</div>
+<div class="row">
+<button class="pri" id="geo">地図に置く</button>
+<button id="sample">サンプルを入れる</button>
+<button id="clear">全部消す</button>
+</div>
+
+<h2>3. 出発地</h2>
+<div class="row"><input type="text" id="startAddr" placeholder="例）小幡1丁目3-1（空なら1件目から）"></div>
+<div class="row">
+<button id="setStart">出発地にする</button>
+<label><input type="checkbox" id="round" checked> 出発地に戻る</label>
+</div>
+
+<h2>4. 道順を決める</h2>
+<div class="row">
+<button class="pri" id="opt">車の巡回順を計算</button>
+<button id="draw">今の順番で線を引く</button>
+</div>
+</div>
+<div id="status"></div>
+<div id="sum"></div>
+<div class="links" id="nav"></div>
+<div class="row noprint"><button id="print">印刷</button><button id="copy">順番リストをコピー</button></div>
+<ol id="list"></ol>
+</div>
+<div id="map"><div class="warn" id="nomap"><b>地図を読み込めていません</b>このファイルをプレビュー画面で開いていると、地図は表示されません。<br>パソコン：ファイルをダウンロード → ダブルクリックしてChrome/Edge/Safariで開く。<br>スマホ：ダウンロードしたファイルを「ファイル」アプリから開き、共有ボタン →「Safariで開く」/「Chromeで開く」。<br>インターネットにつながっている必要があります。</div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+{
+const KEY='moriyama-route-v1';
+const CENTER=[35.213,137.005];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let S={stops:[],start:null,style:'gsi-two',round:true};
+try{const v=JSON.parse(localStorage.getItem(KEY));if(v&&v.stops)S=Object.assign(S,v)}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const status=t=>$('status').textContent=t;
+
+if(!window.L){throw new Error('Leaflet not loaded')}
+const warn=$('nomap');
+const map=L.map('map',{zoomControl:true,minZoom:5,maxZoom:20}).setView(CENTER,13);
+map.getContainer().appendChild(warn);warn.style.display='none';
+let tileOk=false,tileErr=0;
+const TILES={
+ 'gsi-two':['https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png','<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>','two',18],
+ 'gsi-mono':['https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png','<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>','mono',18],
+ 'carto':['https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png','&copy; OpenStreetMap contributors &copy; CARTO','',19],
+ 'osm-mono':['https://tile.openstreetmap.org/{z}/{x}/{y}.png','&copy; OpenStreetMap contributors','mono',19]
+};
+let tile;
+function setStyle(k){
+ S.style=k;save();if(tile)map.removeLayer(tile);
+ const t=TILES[k]||TILES['gsi-two'];
+ tile=L.tileLayer(t[0],{attribution:t[1],maxNativeZoom:t[3],maxZoom:20,minZoom:5}).on('tileload',()=>{tileOk=true;warn.style.display='none'}).on('tileerror',()=>{if(!tileOk&&++tileErr>=4)warn.style.display='block'}).addTo(map);
+ setTimeout(()=>{if(!tileOk)warn.style.display='block'},8000);
+ map.getPane('tilePane').className='leaflet-pane leaflet-tile-pane '+t[2];
+}
+$('style').value=S.style;setStyle(S.style);
+$('style').onchange=e=>setStyle(e.target.value);
+$('round').checked=S.round;$('round').onchange=e=>{S.round=e.target.checked;save()};
+
+// 守山区の区境（OpenStreetMap）
+fetch('https://nominatim.openstreetmap.org/search?format=geojson&polygon_geojson=1&limit=1&q='+encodeURIComponent('守山区, 名古屋市'))
+ .then(r=>r.json()).then(g=>{if(g.features&&g.features.length){const b=L.geoJSON(g,{style:{color:'#000',weight:3,fill:false,dashArray:'6 4'},interactive:false}).addTo(map);if(!S.stops.length)map.fitBounds(b.getBounds())}}).catch(()=>{});
+
+const layer=L.layerGroup().addTo(map);let line=null;
+const icon=(txt,cls)=>L.divIcon({className:'',html:'<div class="pin '+cls+'">'+esc(txt)+'</div>',iconSize:[30,30],iconAnchor:[15,15]});
+
+function normAddr(a){
+ a=a.trim().replace(/\s+/g,'');
+ if(!a)return a;
+ if(/^(愛知県)?名古屋市/.test(a))return a.replace(/^愛知県/,'');
+ if(/^守山区/.test(a))return '名古屋市'+a;
+ return '名古屋市守山区'+a;
+}
+function parse(text){
+ return text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean).map(l=>{
+  const c=l.split(/\t|,|，/).map(x=>x.trim().replace(/^"|"$/g,''));
+  let name='',addr='',memo='';
+  if(c.length===1)addr=c[0];
+  else{const i=c.findIndex(x=>/丁目|番|号|町|\d+-\d+|区|市/.test(x));const ai=i<0?1:i;addr=c[ai];name=c.slice(0,ai).join(' ');memo=c.slice(ai+1).join(' ')}
+  return{name,addr,memo};
+ }).filter(r=>r.addr&&!/^(住所|address)$/i.test(r.addr));
+}
+async function geocode(q){
+ const r=await fetch('https://msearch.gsi.go.jp/address-search/AddressSearch?q='+encodeURIComponent(q));
+ const j=await r.json();
+ if(!j.length)return null;
+ const hit=j.find(f=>f.properties.title.includes('守山区'))||j[0];
+ const[lng,lat]=hit.geometry.coordinates;return{lat,lng,hit:hit.properties.title};
+}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+$('geo').onclick=async()=>{
+ const rows=parse($('src').value);
+ if(!rows.length){status('住所が入っていません');return}
+ $('geo').disabled=true;let ok=0,ng=0;
+ for(let i=0;i<rows.length;i++){
+  const r=rows[i];status(`住所を探しています… ${i+1}/${rows.length}`);
+  const st={id:Date.now()+'-'+i,name:r.name,addr:r.addr,memo:r.memo,q:normAddr(r.addr),lat:null,lng:null,done:false};
+  try{const g=await geocode(st.q);if(g){st.lat=g.lat;st.lng=g.lng;st.hit=g.hit;ok++}else ng++}catch(e){ng++}
+  S.stops.push(st);await sleep(150);
+ }
+ save();render(true);$('geo').disabled=false;$('src').value='';
+ status(`${ok}件を地図に置きました`+(ng?`。${ng}件は見つからなかったので、リストの「地図で指定」を押してから地図をクリックしてください`:''));
+};
+$('sample').onclick=()=>{$('src').value='（サンプル）守山区役所,小幡1丁目3-1,\n（サンプル）A様,大森2丁目,玄関横のポスト\n（サンプル）B様,瀬古東2丁目,\n（サンプル）C様,大字上志段味,2部\n（サンプル）D様,四軒家1丁目,\n（サンプル）E様,喜多山2丁目,'};
+$('clear').onclick=()=>{if($('clear').dataset.arm){S.stops=[];S.start=null;save();render();status('消しました');delete $('clear').dataset.arm;$('clear').textContent='全部消す'}else{$('clear').dataset.arm=1;$('clear').textContent='本当に消す？もう一度押す';setTimeout(()=>{delete $('clear').dataset.arm;$('clear').textContent='全部消す'},4000)}};
+
+$('setStart').onclick=async()=>{
+ const a=$('startAddr').value.trim();if(!a){status('出発地の住所を入れてください');return}
+ try{const g=await geocode(normAddr(a));if(!g){status('出発地が見つかりません');return}S.start={addr:a,lat:g.lat,lng:g.lng};save();render();status('出発地を設定しました')}catch(e){status('住所検索に失敗しました（ネット接続を確認）')}
+};
+
+let picking=null;
+map.on('click',e=>{if(!picking)return;const s=S.stops.find(x=>x.id===picking);if(s){s.lat=e.latlng.lat;s.lng=e.latlng.lng;save();render()}picking=null;status('位置を指定しました')});
+
+function render(fit){
+ layer.clearLayers();
+ if(S.start)L.marker([S.start.lat,S.start.lng],{icon:icon('出','start'),draggable:true}).bindPopup('出発地<br>'+esc(S.start.addr)).on('dragend',e=>{const p=e.target.getLatLng();S.start.lat=p.lat;S.start.lng=p.lng;save()}).addTo(layer);
+ let n=0;const pts=[];let prev=S.start?[S.start.lat,S.start.lng]:null;
+ $('list').innerHTML=S.stops.map((s,i)=>{
+  const has=s.lat!=null;if(has)n++;
+  const num=has?n:'?';
+  if(has){pts.push([s.lat,s.lng]);
+   L.marker([s.lat,s.lng],{icon:icon(num,s.done?'done':''),draggable:true}).bindPopup(`<b>${num}. ${esc(s.name||s.addr)}</b><br>${esc(s.addr)}<br>${esc(s.memo)}`).on('dragend',e=>{const p=e.target.getLatLng();s.lat=p.lat;s.lng=p.lng;save()}).addTo(layer)}
+  const ym=has?`<a href="https://map.yahoo.co.jp/?lat=${s.lat.toFixed(6)}&lon=${s.lng.toFixed(6)}&zoom=18&maptype=twoTones" target="_blank" rel="noopener">Yahoo!マップ</a>`:'';
+  let yr='';if(has){if(prev)yr=` <a href="https://map.yahoo.co.jp/route/car?fromLat=${prev[0].toFixed(6)}&fromLon=${prev[1].toFixed(6)}&toLat=${s.lat.toFixed(6)}&toLon=${s.lng.toFixed(6)}&from=${encodeURIComponent(prev[2]||'出発地')}&to=${encodeURIComponent(s.name||s.addr)}" target="_blank" rel="noopener">ここまでの道順(Yahoo!)</a>`;prev=[s.lat,s.lng,s.name||s.addr]}
+  return `<li class="${s.done?'done':''} ${has?'':'ng'}" data-i="${i}"><div class="n">${num}</div><div class="t"><b>${esc(s.name||s.addr)}</b><small>${esc(s.addr)}${s.memo?' ・ '+esc(s.memo):''}</small><small class="links">${ym}${yr}${has?'':' 見つかりません'}</small></div><div class="ops noprint"><button data-a="up" title="上へ">▲</button><button data-a="dn" title="下へ">▼</button><button data-a="done">${s.done?'戻す':'済'}</button>${has?'':'<button data-a="pick">地図で指定</button>'}<button data-a="del" title="削除">×</button></div></li>`;
+ }).join('');
+ if(line){map.removeLayer(line);line=null}
+ if(fit&&pts.length)map.fitBounds(L.latLngBounds(pts.concat(S.start?[[S.start.lat,S.start.lng]]:[])).pad(.1));
+ $('sum').textContent=S.stops.length?`${S.stops.length}件（地図上 ${n}件・配布済 ${S.stops.filter(s=>s.done).length}件）`:'';
+ $('nav').innerHTML='';
+}
+$('list').onclick=e=>{
+ const b=e.target.closest('button');if(!b)return;const i=+b.closest('li').dataset.i;const a=b.dataset.a;const s=S.stops[i];
+ if(a==='up'&&i>0)[S.stops[i-1],S.stops[i]]=[S.stops[i],S.stops[i-1]];
+ if(a==='dn'&&i<S.stops.length-1)[S.stops[i+1],S.stops[i]]=[S.stops[i],S.stops[i+1]];
+ if(a==='done')s.done=!s.done;
+ if(a==='del')S.stops.splice(i,1);
+ if(a==='pick'){picking=s.id;status('地図上の位置をクリックしてください');return}
+ save();render();
+};
+
+// 距離（直線）
+const hv=(a,b)=>{const R=6371,toR=x=>x*Math.PI/180,dLat=toR(b[0]-a[0]),dLng=toR(b[1]-a[1]);const h=Math.sin(dLat/2)**2+Math.cos(toR(a[0]))*Math.cos(toR(b[0]))*Math.sin(dLng/2)**2;return 2*R*Math.asin(Math.sqrt(h))};
+// 最近傍 + 2-opt（行列 D を使う）
+function solve(D,round){
+ const n=D.length;const vis=new Array(n).fill(false);const tour=[0];vis[0]=true;
+ for(let k=1;k<n;k++){const l=tour[tour.length-1];let bj=-1,bd=Infinity;for(let j=0;j<n;j++)if(!vis[j]&&D[l][j]<bd){bd=D[l][j];bj=j}tour.push(bj);vis[bj]=true}
+ const cost=t=>{let c=0;for(let i=0;i<t.length-1;i++)c+=D[t[i]][t[i+1]];if(round)c+=D[t[t.length-1]][t[0]];return c};
+ let best=cost(tour),imp=true,it=0;
+ while(imp&&it++<200){imp=false;for(let i=1;i<n-1;i++)for(let j=i+1;j<n;j++){const t=tour.slice(0,i).concat(tour.slice(i,j+1).reverse(),tour.slice(j+1));const c=cost(t);if(c<best-1e-9){tour.splice(0,n,...t);best=c;imp=true}}
+  // Or-opt：1〜3軒のかたまりを別の位置へ移す（一方通行で行きと帰りの時間が違う場合に効く）
+  if(!imp){for(let len=1;len<=3;len++)for(let i=1;i+len<=n;i++)for(let j=1;j<=n-len;j++){if(j===i)continue;const seg=tour.slice(i,i+len);const r=tour.slice(0,i).concat(tour.slice(i+len));const t=r.slice(0,j).concat(seg,r.slice(j));const c=cost(t);if(c<best-1e-9){tour.splice(0,n,...t);best=c;imp=true}}}
+ }
+ return tour;
+}
+async function osrmTable(pts){
+ const c=pts.map(p=>p[1].toFixed(6)+','+p[0].toFixed(6)).join(';');
+ const r=await fetch('https://router.project-osrm.org/table/v1/driving/'+c+'?annotations=duration');const j=await r.json();
+ if(j.code!=='Ok')throw new Error(j.code);return j.durations;
+}
+$('opt').onclick=async()=>{
+ const placed=S.stops.filter(s=>s.lat!=null),rest=S.stops.filter(s=>s.lat==null);
+ if(placed.length<2){status('地図上に2件以上必要です');return}
+ const start=S.start?[S.start.lat,S.start.lng]:[placed[0].lat,placed[0].lng];
+ const pts=[start].concat(placed.map(s=>[s.lat,s.lng]));
+ let D,how='道路の所要時間';
+ status('道路の所要時間を計算しています…');
+ try{if(pts.length>100)throw 0;D=await osrmTable(pts);if(D.some(r=>r.some(v=>v==null)))throw 0}
+ catch(e){D=pts.map(a=>pts.map(b=>hv(a,b)));how='直線距離（道路計算が使えなかったため）'}
+ if(!S.start){D=D.map(r=>r.slice());} // 1件目を出発点として扱う（その場合 index1 と同地点）
+ const tour=solve(D,S.round).filter(i=>i>0).map(i=>placed[i-1]);
+ S.stops=tour.concat(rest);save();render();status(`巡回順を計算しました（${how}をもとに）`);
+ await drawRoute();
+};
+$('draw').onclick=()=>drawRoute();
+
+async function drawRoute(){
+ const placed=S.stops.filter(s=>s.lat!=null&&!s.done);
+ let pts=placed.map(s=>[s.lat,s.lng]);
+ if(S.start){pts=[[S.start.lat,S.start.lng]].concat(pts);if(S.round)pts.push([S.start.lat,S.start.lng])}
+ if(pts.length<2){status('線を引くには2地点以上必要です');return}
+ status('ルートを引いています…');
+ const coords=[];let dist=0,dur=0,fallback=false;
+ for(let i=0;i<pts.length-1;i+=49){
+  const seg=pts.slice(i,i+50);
+  try{const c=seg.map(p=>p[1].toFixed(6)+','+p[0].toFixed(6)).join(';');
+   const j=await (await fetch('https://router.project-osrm.org/route/v1/driving/'+c+'?overview=full&geometries=geojson')).json();
+   if(j.code!=='Ok')throw 0;coords.push(...j.routes[0].geometry.coordinates.map(x=>[x[1],x[0]]));dist+=j.routes[0].distance;dur+=j.routes[0].duration}
+  catch(e){fallback=true;coords.push(...seg);for(let k=0;k<seg.length-1;k++)dist+=hv(seg[k],seg[k+1])*1000}
+ }
+ if(line)map.removeLayer(line);
+ line=L.polyline(coords,{color:'#000',weight:4,opacity:.75,dashArray:fallback?'4 6':null}).addTo(map);
+ map.fitBounds(line.getBounds().pad(.05));
+ status(fallback?'一部は道路が取れず直線でつないでいます':'ルートを引きました（配布済みは除外）');
+ $('sum').textContent=`未配布 ${placed.length}件 ・ 約${(dist/1000).toFixed(1)}km`+(dur?` ・ 走行約${Math.round(dur/60)}分（停車時間を除く）`:'');
+ navLinks(pts);
+}
+// Googleマップのナビリンク（1本あたり出発+経由8+目的地）
+function navLinks(pts){
+ const ll=p=>p[0].toFixed(6)+','+p[1].toFixed(6);const out=[];
+ for(let i=0,k=1;i<pts.length-1;i+=9,k++){
+  const seg=pts.slice(i,i+10);if(seg.length<2)break;
+  const u='https://www.google.com/maps/dir/?api=1&travelmode=driving&origin='+ll(seg[0])+'&destination='+ll(seg[seg.length-1])+(seg.length>2?'&waypoints='+seg.slice(1,-1).map(ll).join('%7C'):'');
+  out.push(`<a href="${u}" target="_blank" rel="noopener">ナビ区間${k}</a>`);
+ }
+ $('nav').innerHTML=out.length?'<span style="font-size:13px">Googleマップでナビ：</span>'+out.join(''):'';
+}
+
+$('print').onclick=()=>window.print();
+$('copy').onclick=async()=>{const t=S.stops.map((s,i)=>`${i+1}. ${s.name?s.name+' ':''}${s.addr}${s.memo?'（'+s.memo+'）':''}`).join('\n');try{await navigator.clipboard.writeText(t);status('コピーしました')}catch(e){$('src').value=t;status('コピーできなかったので上の入力欄に出しました')}};
+
+$('file').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;const buf=await f.arrayBuffer();
+ if(/\.xlsx?$/i.test(f.name)&&window.XLSX){const wb=XLSX.read(buf);const ws=wb.Sheets[wb.SheetNames[0]];$('src').value=XLSX.utils.sheet_to_csv(ws).split('\n').filter(l=>l.replace(/,/g,'').trim()).join('\n')}
+ else{let t=new TextDecoder('utf-8').decode(buf);if(t.includes('�'))t=new TextDecoder('shift_jis').decode(buf);$('src').value=t}
+ status('読み込みました。「地図に置く」を押してください');
+};
+render(true);
+}
+</script>
+</body>
+</html>
