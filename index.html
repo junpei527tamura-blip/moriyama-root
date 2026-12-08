@@ -52,7 +52,7 @@ ol#list{list-style:none;padding:0;margin:0}
 <select id="style">
 <option value="gsi-two">国土地理院・2色風（くっきり）</option>
 <option value="gsi-mono">国土地理院・モノクロ</option>
-<option value="carto">CARTO・ライトグレー</option>
+<option value="gsi-blank">国土地理院・白地図（道と境界だけ）</option>
 <option value="osm-mono">OpenStreetMap・モノクロ</option>
 </select>
 </div>
@@ -113,7 +113,7 @@ let tileOk=false,tileErr=0;
 const TILES={
  'gsi-two':['https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png','<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>','two',18],
  'gsi-mono':['https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png','<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>','mono',18],
- 'carto':['https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png','&copy; OpenStreetMap contributors &copy; CARTO','',19],
+ 'gsi-blank':['https://cyberjapandata.gsi.go.jp/xyz/blank/{z}/{x}/{y}.png','<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>','mono',14],
  'osm-mono':['https://tile.openstreetmap.org/{z}/{x}/{y}.png','&copy; OpenStreetMap contributors','mono',19]
 };
 let tile;
@@ -124,7 +124,7 @@ function setStyle(k){
  setTimeout(()=>{if(!tileOk)warn.style.display='block'},8000);
  map.getPane('tilePane').className='leaflet-pane leaflet-tile-pane '+t[2];
 }
-$('style').value=S.style;setStyle(S.style);
+if(!TILES[S.style])S.style='gsi-two';$('style').value=S.style;setStyle(S.style);
 $('style').onchange=e=>setStyle(e.target.value);
 $('round').checked=S.round;$('round').onchange=e=>{S.round=e.target.checked;save()};
 
