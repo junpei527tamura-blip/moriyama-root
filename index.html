@@ -475,10 +475,12 @@ $('copy').onclick=async()=>{const t=S.stops.map((s,i)=>`${i+1}. ${s.name?s.name+
 // PDFから文字を取り出す（行ごと）
 async function pdfText(buf){
  if(!window.pdfjsLib){await new Promise((ok,ng)=>{const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';sc.onload=ok;sc.onerror=ng;document.head.appendChild(sc)});
-  pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'}
+  // 別サイトのWorkerは直接使えないので、同じページ内のblob URLにして読み込む
+  try{const wt=await (await fetch('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js')).text();pdfjsLib.GlobalWorkerOptions.workerSrc=URL.createObjectURL(new Blob([wt],{type:'text/javascript'}))}
+  catch(e){pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'}}
  const doc=await pdfjsLib.getDocument({data:new Uint8Array(buf),cMapUrl:'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',cMapPacked:true}).promise;
  const lines=[];
- for(let i=1;i<=doc.numPages;i++){const tc=await (await doc.getPage(i)).getTextContent();const rows=[];
+ for(let i=1;i<=doc.numPages;i++){status(`PDFを読んでいます… ${i}/${doc.numPages}ページ`);const tc=await (await doc.getPage(i)).getTextContent();const rows=[];
   for(const it of tc.items){if(!it.str.trim())continue;const y=it.transform[5],x=it.transform[4];let r=rows.find(r=>Math.abs(r.y-y)<3);if(!r){r={y,its:[]};rows.push(r)}r.its.push({x,s:it.str,w:it.width})}
   rows.sort((a,b)=>b.y-a.y);
   for(const r of rows){r.its.sort((a,b)=>a.x-b.x);let t='',ex=null;for(const it of r.its){if(ex!=null&&it.x-ex>8)t+='\t';t+=it.s;ex=it.x+it.w}lines.push(t)}}
@@ -488,9 +490,14 @@ async function pdfText(buf){
 $('file').onchange=async e=>{
  const f=e.target.files[0];if(!f)return;const buf=await f.arrayBuffer();
  if(/\.xlsx?$/i.test(f.name)&&window.XLSX){const wb=XLSX.read(buf);const ws=wb.Sheets[wb.SheetNames[0]];$('src').value=XLSX.utils.sheet_to_csv(ws).split('\n').filter(l=>l.replace(/,/g,'').trim()).join('\n')}
- else if(/\.pdf$/i.test(f.name)){status('PDFを読んでいます…');try{$('src').value=await pdfText(buf)}catch(err){status('PDFを読めませんでした。PDFの文字を選んでコピーし、上の欄に貼り付けてください');return}}
+ else if(/\.pdf$/i.test(f.name)){status('PDFを読んでいます…');try{const t=await Promise.race([pdfText(buf),new Promise((_,ng)=>setTimeout(()=>ng(new Error('timeout')),60000))]);
+  if(!t.replace(/\s/g,'')){status('このPDFには文字が入っていません（スキャンした画像のPDFのようです）。住所を手で入力するか、文字の入ったPDFやExcelをもらってください');e.target.value='';return}
+  $('src').value=t}catch(err){status('PDFを読めませんでした（'+(err&&err.message||err)+'）。PDFの文字を選んでコピーし、上の欄に貼り付けてください');e.target.value='';return}}
  else{let t=new TextDecoder('utf-8').decode(buf);if(t.includes('�'))t=new TextDecoder('shift_jis').decode(buf);$('src').value=t}
- status('読み込みました。「地図に置く」を押してください');
+ e.target.value='';
+ const n=parse($('src').value).length;
+ if(!n){status('ファイルは読めましたが、住所が見つかりませんでした。入力欄の中身を確認してください');return}
+ status(`${n}件の住所が見つかりました。地図に置いています…`);$('geo').click();
 };
 $('view').onchange=e=>{S.view=e.target.value;save();render(true)};
 $('split').onclick=()=>{const pl=S.stops.filter(s=>s.lat!=null);if(pl.length<2){status('地図上に2件以上必要です');return}
