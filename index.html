@@ -35,7 +35,7 @@ ol#list{list-style:none;padding:0;margin:0}
 .pin.done{background:#aaa}.pin.start{background:#fff;color:#111;border-color:#111;width:30px;height:30px}
 .warn{position:absolute;z-index:1000;left:12px;right:12px;top:12px;max-width:520px;margin:auto;background:#fff;border:2px solid #111;padding:12px 14px;font-size:14px;line-height:1.6}.warn b{display:block;font-size:16px;margin-bottom:4px}#map{position:relative}
 .gnmsg{position:absolute;z-index:900;left:50%;bottom:22px;transform:translateX(-50%);background:rgba(255,255,255,.92);border:1px solid #111;padding:4px 10px;font-size:13px;pointer-events:none;white-space:nowrap}
-.gn{position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:max-content;font:bold 11px/1 sans-serif;color:#222;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff,0 0 3px #fff;pointer-events:none}.gn.blk{font-size:22px;color:#777;font-weight:900}
+.gn{position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:max-content;font:bold 11px/1 sans-serif;color:#222;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff,0 0 3px #fff;pointer-events:none}.gn.cb{font-size:10px;color:#444;font-weight:bold}.gn.blk{font-size:22px;color:#777;font-weight:900}
 .pin.B{background:#fff;color:#111;border-color:#111}.tag{display:inline-block;font-size:11px;border:1px solid #111;border-radius:3px;padding:0 4px;margin-right:4px}.tag.B{background:#fff}.tag.A{background:#111;color:#fff}
 #shareBox,#inBox{border:2px solid #111;padding:10px;margin:8px 0;display:none}#shareBox textarea{height:70px;font-size:12px}
 .leaflet-tile-pane.mono{filter:grayscale(1)}
@@ -62,7 +62,7 @@ ol#list{list-style:none;padding:0;margin:0}
 <div class="row"><label><input type="checkbox" id="bc" checked> 配布先の建物を色分け</label></div>
 <p class="note">未配布は赤（Bさんの分は青）、配ったら灰色になります。建物がずれていたら、ピンを正しい家までドラッグすると色も付け替わります。</p>
 <div class="row"><label><input type="checkbox" id="gn" checked> 番地（街区・号）を表示</label></div>
-<p class="note">番地は拡大すると出ます（街区番号は少し拡大、号はさらに拡大）（住居表示の地区のみ。大字の地域には出ません）。Yahoo!マップの2色表示で見たいときは、各ピンの「Yahoo!マップ」リンクから開けます。</p>
+<p class="note">番地は拡大すると出ます。「○丁目○番○号」の地区は街区番号と号、「川村町123」のような地番の地区は地番（登記の番号）と土地の区切り（点線）を出します。Yahoo!マップの2色表示で見たいときは、各ピンの「Yahoo!マップ」リンクから開けます。</p>
 
 <h2>2. 住所録を入れる</h2>
 <p class="note">PDFの住所録はファイルをそのまま読み込むか、文字をコピーして貼り付けてください。1行に1件。「名前,住所,メモ」のCSVでも、住所だけでもOKです。CSVファイル（Excel保存のShift_JISも可）・Excelファイルも読み込めます。「名古屋市守山区」は省略できます。</p>
@@ -112,7 +112,7 @@ ol#list{list-style:none;padding:0;margin:0}
 <script>
 {
 const KEY='moriyama-route-v1';
-const CENTER=[35.213,137.005];
+const CENTER=[35.1995,136.9515]; // 川村町・川宮町・向台・西川原町のあたり
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let S={stops:[],start:null,style:'gsi-two',round:true};
@@ -122,7 +122,7 @@ const status=t=>$('status').textContent=t;
 
 if(!window.L){throw new Error('Leaflet not loaded')}
 const warn=$('nomap');
-const map=L.map('map',{zoomControl:true,minZoom:5,maxZoom:20}).setView(CENTER,13);
+const map=L.map('map',{zoomControl:true,minZoom:5,maxZoom:20}).setView(CENTER,16);
 map.getContainer().appendChild(warn);warn.style.display='none';
 let tileOk=false,tileErr=0;
 const TILES={
@@ -145,21 +145,21 @@ $('round').checked=S.round;$('round').onchange=e=>{S.round=e.target.checked;save
 
 // 守山区の区境（OpenStreetMap）
 fetch('https://nominatim.openstreetmap.org/search?format=geojson&polygon_geojson=1&limit=1&q='+encodeURIComponent('守山区, 名古屋市'))
- .then(r=>r.json()).then(g=>{if(g.features&&g.features.length){const b=L.geoJSON(g,{style:{color:'#000',weight:3,fill:false,dashArray:'6 4'},interactive:false}).addTo(map);if(!S.stops.length)map.fitBounds(b.getBounds())}}).catch(()=>{});
+ .then(r=>r.json()).then(g=>{if(g.features&&g.features.length){const b=L.geoJSON(g,{style:{color:'#000',weight:3,fill:false,dashArray:'6 4'},interactive:false}).addTo(map);}}).catch(()=>{});
 
 
 // 番地（国土地理院 住居表示住所 GeoJSONタイル z18）
 const gnLayer=L.layerGroup().addTo(map);const gnCache=new Map();let gnOn=S.gn!==false;$('gn').checked=gnOn;
-$('gn').onchange=e=>{gnOn=e.target.checked;S.gn=gnOn;save();drawGn()};
+$('gn').onchange=e=>{gnOn=e.target.checked;S.gn=gnOn;save();drawGn().then(()=>drawCb())};
 const pick=(p,re)=>{for(const k in p)if(re.test(k)&&!/コード|code/i.test(k)&&p[k]!=null&&p[k]!=='')return String(p[k]);return ''};
 function gnParse(f){const p=f.properties||{};
  let blk=pick(p,/街区|gaiku|blk|block/i),num=pick(p,/基礎|kiso|base|num|jyu|go$/i),town=pick(p,/町|字|town|aza/i);
  if(!num){const v=Object.values(p).map(String).filter(x=>/^\d+$/.test(x));num=v[v.length-1]||''}
  const c=f.geometry&&f.geometry.coordinates;return c?{lat:c[1],lng:c[0],blk,num,town}:null}
 async function gnTile(x,y){const k=x+'/'+y;if(gnCache.has(k))return gnCache.get(k);
- const pr=fetch(`https://cyberjapandata.gsi.go.jp/xyz/experimental_jhj/18/${x}/${y}.geojson`).then(r=>r.ok?r.json():{features:[]}).then(g=>(g.features||[]).map(gnParse).filter(Boolean)).catch(()=>[]);
+ const pr=fetch(`https://cyberjapandata.gsi.go.jp/xyz/experimental_jhj/18/${x}/${y}.geojson`).then(r=>r.ok?r.json():{features:[]}).then(g=>{const a=(g.features||[]).map(gnParse).filter(Boolean);if(a.length)jhjHas.add(k);return a}).catch(()=>[]);
  gnCache.set(k,pr);return pr}
-let gnSeq=0;
+let gnSeq=0;const jhjHas=new Set();
 const gnBox=L.DomUtil.create('div','gnmsg',map.getContainer());const gnMsg=t=>{gnBox.textContent=t;gnBox.style.display=t?'block':'none'};gnMsg('');
 async function drawGn(){const my=++gnSeq;const z=map.getZoom();
  if(!gnOn||z<17){gnLayer.clearLayers();gnMsg(gnOn&&z>=15?'番地はもう少し拡大すると出ます':'');return}
@@ -169,7 +169,7 @@ async function drawGn(){const my=++gnSeq;const z=map.getZoom();
  gnMsg('番地を読み込み中…');
  const jobs=[];for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)jobs.push(gnTile(x,y));
  const pts=(await Promise.all(jobs)).flat();if(my!==gnSeq)return;
- gnMsg(pts.length?'':'この範囲には住居表示の番地データがありません（地番の地域など）');
+ gnMsg('');
  gnLayer.clearLayers();
  const g=new Map();for(const p of pts){if(!p.blk&&!p.num)continue;const k=p.town+'|'+p.blk;if(!g.has(k))g.set(k,[]);g.get(k).push(p)}
  const placed=[];const free=(pt,r)=>{for(const q of placed)if(Math.abs(q.x-pt.x)<r.w&&Math.abs(q.y-pt.y)<r.h)return false;return true};
@@ -188,7 +188,40 @@ async function drawGn(){const my=++gnSeq;const z=map.getZoom();
   for(const L1 of lab){const pt=map.latLngToContainerPoint(L1.ll);if(z<20&&!free(pt,{w,h}))continue;placed.push(pt);mk(L1.ll,'',L1.num)}
  }
 }
-map.on('moveend',drawGn);drawGn();
+
+// 地番（法務省 登記所備付地図データ → AMX Project PMTiles。住居表示のない「○○町123番地」の地域用）
+const CB_URL='https://data.source.coop/smartmaps/amx-2024-04/MojMap_amx_2024.pmtiles';
+const cbLayer=L.layerGroup().addTo(map);const cbCache=new Map();let cbLib=null,cbSeq=0,cbFail=false;
+async function cbLoad(){if(cbLib)return cbLib;
+ const[pm,vt,pb]=await Promise.all([import('https://cdn.jsdelivr.net/npm/pmtiles@3.2.1/+esm'),import('https://cdn.jsdelivr.net/npm/@mapbox/vector-tile@1.3.1/+esm'),import('https://cdn.jsdelivr.net/npm/pbf@3.2.1/+esm')]);
+ const PMTiles=pm.PMTiles||pm.default.PMTiles,VectorTile=vt.VectorTile||vt.default.VectorTile,Pbf=pb.default||pb;
+ cbLib={src:new PMTiles(CB_URL),VectorTile,Pbf};return cbLib}
+async function cbTile(x,y){const k=x+'/'+y;if(cbCache.has(k))return cbCache.get(k);
+ const pr=(async()=>{const lib=await cbLoad();const r=await lib.src.getZxy(16,x,y);if(!r||!r.data)return[];
+  const t=new lib.VectorTile(new lib.Pbf(new Uint8Array(r.data)));const ly=t.layers.fude;if(!ly)return[];const out=[];
+  for(let i=0;i<ly.length;i++){const f=ly.feature(i);const gj=f.toGeoJSON(x,y,16);const no=f.properties['地番'];if(!no)continue;
+   const ring=gj.geometry.type==='Polygon'?gj.geometry.coordinates[0]:gj.geometry.type==='MultiPolygon'?gj.geometry.coordinates[0][0]:null;if(!ring)continue;
+   let A=0,cx=0,cy=0;for(let j=0;j<ring.length-1;j++){const[x1,y1]=ring[j],[x2,y2]=ring[j+1];const c=x1*y2-x2*y1;A+=c;cx+=(x1+x2)*c;cy+=(y1+y2)*c}
+   let lng,lat;if(Math.abs(A)>1e-14){lng=cx/(3*A);lat=cy/(3*A)}else{lng=ring[0][0];lat=ring[0][1]}
+   out.push({lat,lng,no:String(no).replace(/^\*/,''),ring:ring.map(c=>[c[1],c[0]])})}
+  return out})().catch(e=>{cbFail=true;cbCache.delete(k);return[]});
+ cbCache.set(k,pr);return pr}
+async function drawCb(){const my=++cbSeq;const z=map.getZoom();
+ if(!gnOn||z<18){cbLayer.clearLayers();return}
+ const b=map.getBounds(),t=(lat,lng,zz)=>{const n=2**zz;const x=Math.floor((lng+180)/360*n);const r=lat*Math.PI/180;const y=Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n);return[x,y]};
+ const[x0,y0]=t(b.getNorth(),b.getWest(),16),[x1,y1]=t(b.getSouth(),b.getEast(),16);if((x1-x0+1)*(y1-y0+1)>12)return;
+ const jobs=[];for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)jobs.push(cbTile(x,y));
+ const all=(await Promise.all(jobs)).flat();if(my!==cbSeq)return;
+ cbLayer.clearLayers();const placed=[];const w=z>=19?30:36,h=z>=19?12:14;
+ for(const c of all){const tt=t(c.lat,c.lng,18);if(jhjHas.has(tt[0]+'/'+tt[1]))continue; // 住居表示の地区では地番は出さない
+  if(!b.pad(.1).contains([c.lat,c.lng]))continue;
+  L.polygon(c.ring,{color:'#555',weight:.6,fill:false,dashArray:'2 3',interactive:false}).addTo(cbLayer);
+  const pt=map.latLngToContainerPoint([c.lat,c.lng]);if(z<20&&placed.some(q=>Math.abs(q.x-pt.x)<w&&Math.abs(q.y-pt.y)<h))continue;placed.push(pt);
+  L.marker([c.lat,c.lng],{icon:L.divIcon({className:'',html:'<div class="gn cb">'+esc(c.no)+'</div>',iconSize:[0,0]}),interactive:false}).addTo(cbLayer)}
+ if(!all.length&&cbFail)gnMsg('地番データを読み込めませんでした');
+}
+const drawAll=async()=>{await drawGn();drawCb()};
+map.on('moveend',drawAll);drawAll();
 const layer=L.layerGroup().addTo(map);let line=null;
 const icon=(txt,cls)=>L.divIcon({className:'',html:'<div class="pin '+cls+'">'+esc(txt)+'</div>',iconSize:[30,30],iconAnchor:[15,15]});
 
