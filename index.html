@@ -58,6 +58,8 @@ ol#list{list-style:none;padding:0;margin:0}
 <option value="osm-mono">OpenStreetMap・モノクロ</option>
 </select>
 </div>
+<div class="row"><label><input type="checkbox" id="bc" checked> 配布先の建物を色分け</label></div>
+<p class="note">未配布は赤（Bさんの分は青）、配ったら灰色になります。建物がずれていたら、ピンを正しい家までドラッグすると色も付け替わります。</p>
 <div class="row"><label><input type="checkbox" id="gn" checked> 番地（街区・号）を表示</label></div>
 <p class="note">番地は拡大すると出ます（街区番号は少し拡大、号はさらに拡大）（住居表示の地区のみ。大字の地域には出ません）。Yahoo!マップの2色表示で見たいときは、各ピンの「Yahoo!マップ」リンクから開けます。</p>
 
@@ -247,7 +249,7 @@ $('setStart').onclick=async()=>{
 };
 
 let picking=null;
-map.on('click',e=>{if(!picking)return;const s=S.stops.find(x=>x.id===picking);if(s){s.lat=e.latlng.lat;s.lng=e.latlng.lng;save();render()}picking=null;status('位置を指定しました')});
+map.on('click',e=>{if(!picking)return;const s=S.stops.find(x=>x.id===picking);if(s){s.lat=e.latlng.lat;s.lng=e.latlng.lng;s.bld=null;s.bldKey=null;save();render()}picking=null;status('位置を指定しました')});
 
 const vis=s=>!S.view||s.who===S.view;
 function render(fit){
@@ -258,17 +260,19 @@ function render(fit){
   if(!vis(s))return '';
   const has=s.lat!=null;if(has)n++;
   const num=has?n:'?';
+  if(has&&s.bld&&bOn)L.polygon(s.bld,{color:'#000',weight:1.5,fillColor:s.done?'#9e9e9e':(s.who==='B'?'#2a6fdb':'#e4572e'),fillOpacity:.75,interactive:false}).addTo(layer);
   if(has){pts.push([s.lat,s.lng]);
-   L.marker([s.lat,s.lng],{icon:icon(num,s.done?'done':(s.who==='B'?'B':'')),draggable:true}).bindPopup(`<b>${num}. ${esc(s.name||s.addr)}</b><br>${esc(s.addr)}<br>${esc(s.memo)}`).on('dragend',e=>{const p=e.target.getLatLng();s.lat=p.lat;s.lng=p.lng;save()}).addTo(layer)}
+   L.marker([s.lat,s.lng],{icon:icon(num,s.done?'done':(s.who==='B'?'B':'')),draggable:true}).bindPopup(`<b>${num}. ${esc(s.name||s.addr)}</b><br>${esc(s.addr)}<br>${esc(s.memo)}`).on('dragend',e=>{const p=e.target.getLatLng();s.lat=p.lat;s.lng=p.lng;s.bld=null;s.bldKey=null;save();render()}).addTo(layer)}
   const ym=has?`<a href="https://map.yahoo.co.jp/?lat=${s.lat.toFixed(6)}&lon=${s.lng.toFixed(6)}&zoom=18&maptype=twoTones" target="_blank" rel="noopener">Yahoo!マップ</a>`:'';
   let yr='';if(has){if(prev)yr=` <a href="https://map.yahoo.co.jp/route/car?fromLat=${prev[0].toFixed(6)}&fromLon=${prev[1].toFixed(6)}&toLat=${s.lat.toFixed(6)}&toLon=${s.lng.toFixed(6)}&from=${encodeURIComponent(prev[2]||'出発地')}&to=${encodeURIComponent(s.name||s.addr)}" target="_blank" rel="noopener">ここまでの道順(Yahoo!)</a>`;prev=[s.lat,s.lng,s.name||s.addr]}
-  return `<li class="${s.done?'done':''} ${has?'':'ng'}" data-i="${i}"><div class="n">${num}</div><div class="t"><b>${s.who?`<span class="tag ${s.who}">${s.who}</span>`:''}${esc(s.name||s.addr)}</b><small>${esc(s.addr)}${s.memo?' ・ '+esc(s.memo):''}</small><small class="links">${ym}${yr}${has?'':' 見つかりません'}</small></div><div class="ops noprint"><button data-a="up" title="上へ">▲</button><button data-a="dn" title="下へ">▼</button><button data-a="who">担当</button><button data-a="done">${s.done?'戻す':'済'}</button>${has?'':'<button data-a="pick">地図で指定</button>'}<button data-a="del" title="削除">×</button></div></li>`;
+  return `<li class="${s.done?'done':''} ${has?'':'ng'}" data-i="${i}"><div class="n">${num}</div><div class="t"><b>${s.who?`<span class="tag ${s.who}">${s.who}</span>`:''}${esc(s.name||s.addr)}</b><small>${esc(s.addr)}${s.memo?' ・ '+esc(s.memo):''}</small>${s.hit?`<small>検索結果：${esc(s.hit)}</small>`:''}<small class="links">${ym}${yr}${has?'':' 見つかりません'}</small></div><div class="ops noprint"><button data-a="up" title="上へ">▲</button><button data-a="dn" title="下へ">▼</button><button data-a="who">担当</button><button data-a="done">${s.done?'戻す':'済'}</button>${has?'':'<button data-a="pick">地図で指定</button>'}<button data-a="del" title="削除">×</button></div></li>`;
  }).join('');
  if(line){map.removeLayer(line);line=null}
  if(fit&&pts.length)map.fitBounds(L.latLngBounds(pts.concat(S.start?[[S.start.lat,S.start.lng]]:[])).pad(.1));
  $('view').value=S.view||'';
  $('sum').textContent=S.stops.length?(S.view?S.view+'さんの分 ':'')+`${S.stops.filter(vis).length}件（地図上 ${n}件・配布済 ${S.stops.filter(s=>vis(s)&&s.done).length}件）`:'';
  $('nav').innerHTML='';
+ if(bOn)setTimeout(loadBld,300);
 }
 $('list').onclick=e=>{
  const b=e.target.closest('button');if(!b)return;const i=+b.closest('li').dataset.i;const a=b.dataset.a;const s=S.stops[i];
@@ -280,6 +284,27 @@ $('list').onclick=e=>{
  if(a==='pick'){picking=s.id;status('地図上の位置をクリックしてください');return}
  save();render();
 };
+
+// 配布先の建物（OpenStreetMapの建物の形）を取ってきて色を塗る
+let bOn=S.bc!==false;$('bc').checked=bOn;$('bc').onchange=e=>{bOn=e.target.checked;S.bc=bOn;save();render()};
+let bBusy=false;
+const inPoly=(pt,poly)=>{let c=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const[a1,b1]=poly[i],[a2,b2]=poly[j];if((b1>pt[1])!==(b2>pt[1])&&pt[0]<(a2-a1)*(pt[1]-b1)/(b2-b1)+a1)c=!c}return c};
+async function loadBld(){
+ if(bBusy||!bOn)return;
+ const need=S.stops.filter(s=>s.lat!=null&&!s.bld&&s.bldKey!==s.lat.toFixed(6)+','+s.lng.toFixed(6));
+ if(!need.length)return;bBusy=true;
+ const batch=need.slice(0,60);
+ const q='[out:json][timeout:25];('+batch.map(s=>`way[building](around:30,${s.lat.toFixed(6)},${s.lng.toFixed(6)});`).join('')+');out geom;';
+ try{
+  const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+  const j=await r.json();
+  const polys=(j.elements||[]).filter(e=>e.geometry).map(e=>e.geometry.map(g=>[g.lat,g.lon]));
+  for(const s of batch){const pt=[s.lat,s.lng];let best=polys.find(p=>inPoly(pt,p));
+   if(!best){let bd=Infinity;for(const p of polys){const c=p.reduce((a,q)=>[a[0]+q[0]/p.length,a[1]+q[1]/p.length],[0,0]);const d=hv(pt,c);if(d<bd&&d<0.025){bd=d;best=p}}}
+   s.bld=best?best.map(q=>[Math.round(q[0]*1e6)/1e6,Math.round(q[1]*1e6)/1e6]):null;s.bldKey=s.lat.toFixed(6)+','+s.lng.toFixed(6)}
+  save();bBusy=false;render();
+ }catch(e){setTimeout(()=>bBusy=false,60000);status('建物の形を取得できませんでした（時間をおいて再度お試しください）')}
+}
 
 // 距離（直線）
 const hv=(a,b)=>{const R=6371,toR=x=>x*Math.PI/180,dLat=toR(b[0]-a[0]),dLng=toR(b[1]-a[1]);const h=Math.sin(dLat/2)**2+Math.cos(toR(a[0]))*Math.cos(toR(b[0]))*Math.sin(dLng/2)**2;return 2*R*Math.asin(Math.sqrt(h))};
