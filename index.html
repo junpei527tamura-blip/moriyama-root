@@ -34,7 +34,7 @@ ol#list{list-style:none;padding:0;margin:0}
 .pin{width:26px;height:26px;border-radius:50%;background:#111;color:#fff;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.6);display:grid;place-items:center;font:bold 12px sans-serif}
 .pin.done{background:#aaa}.pin.start{background:#fff;color:#111;border-color:#111;width:30px;height:30px}
 .warn{position:absolute;z-index:1000;left:12px;right:12px;top:12px;max-width:520px;margin:auto;background:#fff;border:2px solid #111;padding:12px 14px;font-size:14px;line-height:1.6}.warn b{display:block;font-size:16px;margin-bottom:4px}#map{position:relative}
-.gn{font:bold 11px/1 sans-serif;color:#000;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff;white-space:nowrap;transform:translate(-50%,-50%);pointer-events:none}.gn.blk{font-size:14px;color:#333;border:1px solid #333;background:rgba(255,255,255,.85);padding:1px 3px;text-shadow:none}
+.gn{position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:max-content;font:bold 11px/1 sans-serif;color:#222;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff,0 0 3px #fff;pointer-events:none}.gn.blk{font-size:22px;color:#777;font-weight:900}
 .leaflet-tile-pane.mono{filter:grayscale(1)}
 .leaflet-tile-pane.two{filter:grayscale(1) contrast(1.6) brightness(1.08)}
 @media(max-width:800px){body{grid-template-columns:1fr;grid-template-rows:55vh auto;height:auto}#map{height:55vh;order:-1}#side{border:0}}
@@ -153,11 +153,22 @@ async function drawGn(){const my=++gnSeq;const z=map.getZoom();
  const jobs=[];for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)jobs.push(gnTile(x,y));
  const pts=(await Promise.all(jobs)).flat();if(my!==gnSeq)return;
  gnLayer.clearLayers();
- // 街区番号：街区ごとの中心に表示
- const g=new Map();for(const p of pts){const k=p.town+'|'+p.blk;if(!g.has(k))g.set(k,[]);g.get(k).push(p)}
- for(const arr of g.values()){if(!arr[0].blk)continue;const la=arr.reduce((a,p)=>a+p.lat,0)/arr.length,ln=arr.reduce((a,p)=>a+p.lng,0)/arr.length;
-  L.marker([la,ln],{icon:L.divIcon({className:'',html:'<div class="gn blk">'+esc(arr[0].blk)+'</div>',iconSize:[0,0]}),interactive:false}).addTo(gnLayer)}
- if(z>=18)for(const p of pts){if(!p.num)continue;L.marker([p.lat,p.lng],{icon:L.divIcon({className:'',html:'<div class="gn">'+esc(p.num)+'</div>',iconSize:[0,0]}),interactive:false}).addTo(gnLayer)}
+ const g=new Map();for(const p of pts){if(!p.blk&&!p.num)continue;const k=p.town+'|'+p.blk;if(!g.has(k))g.set(k,[]);g.get(k).push(p)}
+ const placed=[];const free=(pt,r)=>{for(const q of placed)if(Math.abs(q.x-pt.x)<r.w&&Math.abs(q.y-pt.y)<r.h)return false;return true};
+ const mk=(ll,cls,txt)=>L.marker(ll,{icon:L.divIcon({className:'',html:'<div class="gn '+cls+'">'+esc(txt)+'</div>',iconSize:[0,0]}),interactive:false}).addTo(gnLayer);
+ const cen=new Map();
+ for(const[k,arr]of g){const la=arr.reduce((a,p)=>a+p.lat,0)/arr.length,ln=arr.reduce((a,p)=>a+p.lng,0)/arr.length;cen.set(k,[la,ln]);
+  if(arr[0].blk){mk([la,ln],'blk',arr[0].blk);placed.push(map.latLngToContainerPoint([la,ln]))}}
+ if(z>=18){
+  const mPerDegLat=111320,mPerDegLng=111320*Math.cos(CENTER[0]*Math.PI/180);
+  const lab=[];
+  for(const[k,arr]of g){const c=cen.get(k);for(const p of arr){if(!p.num)continue;
+   // 号の点は道路側（街区の外周）にあるので、街区の内側へ少しずらして家の上に置く
+   const dx=(c[1]-p.lng)*mPerDegLng,dy=(c[0]-p.lat)*mPerDegLat,d=Math.hypot(dx,dy)||1,m=Math.min(11,d*.45);
+   lab.push({ll:[p.lat+dy/d*m/mPerDegLat,p.lng+dx/d*m/mPerDegLng],num:p.num})}}
+  const w=z>=19?14:18,h=z>=19?11:14;
+  for(const L1 of lab){const pt=map.latLngToContainerPoint(L1.ll);if(z<20&&!free(pt,{w,h}))continue;placed.push(pt);mk(L1.ll,'',L1.num)}
+ }
 }
 map.on('moveend',drawGn);drawGn();
 const layer=L.layerGroup().addTo(map);let line=null;
