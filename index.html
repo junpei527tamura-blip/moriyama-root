@@ -34,6 +34,7 @@ ol#list{list-style:none;padding:0;margin:0}
 .pin{width:26px;height:26px;border-radius:50%;background:#111;color:#fff;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.6);display:grid;place-items:center;font:bold 12px sans-serif}
 .pin.done{background:#aaa}.pin.start{background:#fff;color:#111;border-color:#111;width:30px;height:30px}
 .warn{position:absolute;z-index:1000;left:12px;right:12px;top:12px;max-width:520px;margin:auto;background:#fff;border:2px solid #111;padding:12px 14px;font-size:14px;line-height:1.6}.warn b{display:block;font-size:16px;margin-bottom:4px}#map{position:relative}
+.gn{font:bold 11px/1 sans-serif;color:#000;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff;white-space:nowrap;transform:translate(-50%,-50%);pointer-events:none}.gn.blk{font-size:14px;color:#333;border:1px solid #333;background:rgba(255,255,255,.85);padding:1px 3px;text-shadow:none}
 .leaflet-tile-pane.mono{filter:grayscale(1)}
 .leaflet-tile-pane.two{filter:grayscale(1) contrast(1.6) brightness(1.08)}
 @media(max-width:800px){body{grid-template-columns:1fr;grid-template-rows:55vh auto;height:auto}#map{height:55vh;order:-1}#side{border:0}}
@@ -55,7 +56,8 @@ ol#list{list-style:none;padding:0;margin:0}
 <option value="osm-mono">OpenStreetMap・モノクロ</option>
 </select>
 </div>
-<p class="note">Yahoo!マップの2色表示で見たいときは、各ピンの「Yahoo!マップ」リンクから開けます。</p>
+<div class="row"><label><input type="checkbox" id="gn" checked> 番地（街区・号）を表示</label></div>
+<p class="note">番地は拡大すると出ます（街区番号は少し拡大、号はさらに拡大）（住居表示の地区のみ。大字の地域には出ません）。Yahoo!マップの2色表示で見たいときは、各ピンの「Yahoo!マップ」リンクから開けます。</p>
 
 <h2>2. 住所録を入れる</h2>
 <p class="note">1行に1件。「名前,住所,メモ」のCSVでも、住所だけでもOKです。CSVファイル（Excel保存のShift_JISも可）・Excelファイルも読み込めます。「名古屋市守山区」は省略できます。</p>
@@ -130,6 +132,34 @@ $('round').checked=S.round;$('round').onchange=e=>{S.round=e.target.checked;save
 fetch('https://nominatim.openstreetmap.org/search?format=geojson&polygon_geojson=1&limit=1&q='+encodeURIComponent('守山区, 名古屋市'))
  .then(r=>r.json()).then(g=>{if(g.features&&g.features.length){const b=L.geoJSON(g,{style:{color:'#000',weight:3,fill:false,dashArray:'6 4'},interactive:false}).addTo(map);if(!S.stops.length)map.fitBounds(b.getBounds())}}).catch(()=>{});
 
+
+// 番地（国土地理院 住居表示住所 GeoJSONタイル z18）
+const gnLayer=L.layerGroup().addTo(map);const gnCache=new Map();let gnOn=S.gn!==false;$('gn').checked=gnOn;
+$('gn').onchange=e=>{gnOn=e.target.checked;S.gn=gnOn;save();drawGn()};
+const pick=(p,re)=>{for(const k in p)if(re.test(k)&&!/コード|code/i.test(k)&&p[k]!=null&&p[k]!=='')return String(p[k]);return ''};
+function gnParse(f){const p=f.properties||{};
+ let blk=pick(p,/街区|gaiku|blk|block/i),num=pick(p,/基礎|kiso|base|num|jyu|go$/i),town=pick(p,/町|字|town|aza/i);
+ if(!num){const v=Object.values(p).map(String).filter(x=>/^\d+$/.test(x));num=v[v.length-1]||''}
+ const c=f.geometry&&f.geometry.coordinates;return c?{lat:c[1],lng:c[0],blk,num,town}:null}
+async function gnTile(x,y){const k=x+'/'+y;if(gnCache.has(k))return gnCache.get(k);
+ const pr=fetch(`https://cyberjapandata.gsi.go.jp/xyz/experimental_jhj/18/${x}/${y}.geojson`).then(r=>r.ok?r.json():{features:[]}).then(g=>(g.features||[]).map(gnParse).filter(Boolean)).catch(()=>[]);
+ gnCache.set(k,pr);return pr}
+let gnSeq=0;
+async function drawGn(){const my=++gnSeq;const z=map.getZoom();
+ if(!gnOn||z<17){gnLayer.clearLayers();return}
+ const b=map.getBounds(),t=(lat,lng)=>{const n=2**18;const x=Math.floor((lng+180)/360*n);const r=lat*Math.PI/180;const y=Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n);return[x,y]};
+ const[x0,y0]=t(b.getNorth(),b.getWest()),[x1,y1]=t(b.getSouth(),b.getEast());
+ if((x1-x0+1)*(y1-y0+1)>80){gnLayer.clearLayers();return}
+ const jobs=[];for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)jobs.push(gnTile(x,y));
+ const pts=(await Promise.all(jobs)).flat();if(my!==gnSeq)return;
+ gnLayer.clearLayers();
+ // 街区番号：街区ごとの中心に表示
+ const g=new Map();for(const p of pts){const k=p.town+'|'+p.blk;if(!g.has(k))g.set(k,[]);g.get(k).push(p)}
+ for(const arr of g.values()){if(!arr[0].blk)continue;const la=arr.reduce((a,p)=>a+p.lat,0)/arr.length,ln=arr.reduce((a,p)=>a+p.lng,0)/arr.length;
+  L.marker([la,ln],{icon:L.divIcon({className:'',html:'<div class="gn blk">'+esc(arr[0].blk)+'</div>',iconSize:[0,0]}),interactive:false}).addTo(gnLayer)}
+ if(z>=18)for(const p of pts){if(!p.num)continue;L.marker([p.lat,p.lng],{icon:L.divIcon({className:'',html:'<div class="gn">'+esc(p.num)+'</div>',iconSize:[0,0]}),interactive:false}).addTo(gnLayer)}
+}
+map.on('moveend',drawGn);drawGn();
 const layer=L.layerGroup().addTo(map);let line=null;
 const icon=(txt,cls)=>L.divIcon({className:'',html:'<div class="pin '+cls+'">'+esc(txt)+'</div>',iconSize:[30,30],iconAnchor:[15,15]});
 
