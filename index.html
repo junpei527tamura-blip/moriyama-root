@@ -35,6 +35,8 @@ ol#list{list-style:none;padding:0;margin:0}
 .pin.done{background:#aaa}.pin.start{background:#fff;color:#111;border-color:#111;width:30px;height:30px}
 .warn{position:absolute;z-index:1000;left:12px;right:12px;top:12px;max-width:520px;margin:auto;background:#fff;border:2px solid #111;padding:12px 14px;font-size:14px;line-height:1.6}.warn b{display:block;font-size:16px;margin-bottom:4px}#map{position:relative}
 .gn{position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:max-content;font:bold 11px/1 sans-serif;color:#222;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff,0 0 3px #fff;pointer-events:none}.gn.blk{font-size:22px;color:#777;font-weight:900}
+.pin.B{background:#fff;color:#111;border-color:#111}.tag{display:inline-block;font-size:11px;border:1px solid #111;border-radius:3px;padding:0 4px;margin-right:4px}.tag.B{background:#fff}.tag.A{background:#111;color:#fff}
+#shareBox,#inBox{border:2px solid #111;padding:10px;margin:8px 0;display:none}#shareBox textarea{height:70px;font-size:12px}
 .leaflet-tile-pane.mono{filter:grayscale(1)}
 .leaflet-tile-pane.two{filter:grayscale(1) contrast(1.6) brightness(1.08)}
 @media(max-width:800px){body{grid-template-columns:1fr;grid-template-rows:55vh auto;height:auto}#map{height:55vh;order:-1}#side{border:0}}
@@ -78,7 +80,14 @@ ol#list{list-style:none;padding:0;margin:0}
 <label><input type="checkbox" id="round" checked> 出発地に戻る</label>
 </div>
 
-<h2>4. 道順を決める</h2>
+<h2>4. 2人で分担する（任意）</h2>
+<div class="row">
+<select id="view"><option value="">全員分を表示</option><option value="A">Aさんの分だけ</option><option value="B">Bさんの分だけ</option></select>
+<button id="split">2人で分ける</button>
+</div>
+<p class="note">「2人で分ける」は、今の巡回順の前半をAさん、後半をBさんにします（近い家どうしがまとまります）。各家の「担当」ボタンで手でも変えられます。分けたら、表示をAさん・Bさんに切り替えて、それぞれ「車の巡回順を計算」を押してください。</p>
+
+<h2>5. 道順を決める</h2>
 <div class="row">
 <button class="pri" id="opt">車の巡回順を計算</button>
 <button id="draw">今の順番で線を引く</button>
@@ -87,6 +96,9 @@ ol#list{list-style:none;padding:0;margin:0}
 <div id="status"></div>
 <div id="sum"></div>
 <div class="links" id="nav"></div>
+<div id="inBox"></div>
+<div class="row noprint"><button class="pri" id="share">共有リンクを作る</button></div>
+<div id="shareBox"><p class="note" id="shareNote"></p><textarea id="shareUrl" readonly></textarea><div class="row"><button id="shareCopy">コピー</button><button id="shareSend">LINEなどで送る</button><button id="shareClose">閉じる</button></div></div>
 <div class="row noprint"><button id="print">印刷</button><button id="copy">順番リストをコピー</button></div>
 <ol id="list"></ol>
 </div>
@@ -223,28 +235,32 @@ $('setStart').onclick=async()=>{
 let picking=null;
 map.on('click',e=>{if(!picking)return;const s=S.stops.find(x=>x.id===picking);if(s){s.lat=e.latlng.lat;s.lng=e.latlng.lng;save();render()}picking=null;status('位置を指定しました')});
 
+const vis=s=>!S.view||s.who===S.view;
 function render(fit){
  layer.clearLayers();
  if(S.start)L.marker([S.start.lat,S.start.lng],{icon:icon('出','start'),draggable:true}).bindPopup('出発地<br>'+esc(S.start.addr)).on('dragend',e=>{const p=e.target.getLatLng();S.start.lat=p.lat;S.start.lng=p.lng;save()}).addTo(layer);
  let n=0;const pts=[];let prev=S.start?[S.start.lat,S.start.lng]:null;
  $('list').innerHTML=S.stops.map((s,i)=>{
+  if(!vis(s))return '';
   const has=s.lat!=null;if(has)n++;
   const num=has?n:'?';
   if(has){pts.push([s.lat,s.lng]);
-   L.marker([s.lat,s.lng],{icon:icon(num,s.done?'done':''),draggable:true}).bindPopup(`<b>${num}. ${esc(s.name||s.addr)}</b><br>${esc(s.addr)}<br>${esc(s.memo)}`).on('dragend',e=>{const p=e.target.getLatLng();s.lat=p.lat;s.lng=p.lng;save()}).addTo(layer)}
+   L.marker([s.lat,s.lng],{icon:icon(num,s.done?'done':(s.who==='B'?'B':'')),draggable:true}).bindPopup(`<b>${num}. ${esc(s.name||s.addr)}</b><br>${esc(s.addr)}<br>${esc(s.memo)}`).on('dragend',e=>{const p=e.target.getLatLng();s.lat=p.lat;s.lng=p.lng;save()}).addTo(layer)}
   const ym=has?`<a href="https://map.yahoo.co.jp/?lat=${s.lat.toFixed(6)}&lon=${s.lng.toFixed(6)}&zoom=18&maptype=twoTones" target="_blank" rel="noopener">Yahoo!マップ</a>`:'';
   let yr='';if(has){if(prev)yr=` <a href="https://map.yahoo.co.jp/route/car?fromLat=${prev[0].toFixed(6)}&fromLon=${prev[1].toFixed(6)}&toLat=${s.lat.toFixed(6)}&toLon=${s.lng.toFixed(6)}&from=${encodeURIComponent(prev[2]||'出発地')}&to=${encodeURIComponent(s.name||s.addr)}" target="_blank" rel="noopener">ここまでの道順(Yahoo!)</a>`;prev=[s.lat,s.lng,s.name||s.addr]}
-  return `<li class="${s.done?'done':''} ${has?'':'ng'}" data-i="${i}"><div class="n">${num}</div><div class="t"><b>${esc(s.name||s.addr)}</b><small>${esc(s.addr)}${s.memo?' ・ '+esc(s.memo):''}</small><small class="links">${ym}${yr}${has?'':' 見つかりません'}</small></div><div class="ops noprint"><button data-a="up" title="上へ">▲</button><button data-a="dn" title="下へ">▼</button><button data-a="done">${s.done?'戻す':'済'}</button>${has?'':'<button data-a="pick">地図で指定</button>'}<button data-a="del" title="削除">×</button></div></li>`;
+  return `<li class="${s.done?'done':''} ${has?'':'ng'}" data-i="${i}"><div class="n">${num}</div><div class="t"><b>${s.who?`<span class="tag ${s.who}">${s.who}</span>`:''}${esc(s.name||s.addr)}</b><small>${esc(s.addr)}${s.memo?' ・ '+esc(s.memo):''}</small><small class="links">${ym}${yr}${has?'':' 見つかりません'}</small></div><div class="ops noprint"><button data-a="up" title="上へ">▲</button><button data-a="dn" title="下へ">▼</button><button data-a="who">担当</button><button data-a="done">${s.done?'戻す':'済'}</button>${has?'':'<button data-a="pick">地図で指定</button>'}<button data-a="del" title="削除">×</button></div></li>`;
  }).join('');
  if(line){map.removeLayer(line);line=null}
  if(fit&&pts.length)map.fitBounds(L.latLngBounds(pts.concat(S.start?[[S.start.lat,S.start.lng]]:[])).pad(.1));
- $('sum').textContent=S.stops.length?`${S.stops.length}件（地図上 ${n}件・配布済 ${S.stops.filter(s=>s.done).length}件）`:'';
+ $('view').value=S.view||'';
+ $('sum').textContent=S.stops.length?(S.view?S.view+'さんの分 ':'')+`${S.stops.filter(vis).length}件（地図上 ${n}件・配布済 ${S.stops.filter(s=>vis(s)&&s.done).length}件）`:'';
  $('nav').innerHTML='';
 }
 $('list').onclick=e=>{
  const b=e.target.closest('button');if(!b)return;const i=+b.closest('li').dataset.i;const a=b.dataset.a;const s=S.stops[i];
- if(a==='up'&&i>0)[S.stops[i-1],S.stops[i]]=[S.stops[i],S.stops[i-1]];
- if(a==='dn'&&i<S.stops.length-1)[S.stops[i+1],S.stops[i]]=[S.stops[i],S.stops[i+1]];
+ const nb=d=>{for(let j=i+d;j>=0&&j<S.stops.length;j+=d)if(vis(S.stops[j]))return j;return -1};
+ if(a==='up'||a==='dn'){const j=nb(a==='up'?-1:1);if(j>=0)[S.stops[j],S.stops[i]]=[S.stops[i],S.stops[j]]}
+ if(a==='who')s.who=s.who===''||!s.who?'A':s.who==='A'?'B':'';
  if(a==='done')s.done=!s.done;
  if(a==='del')S.stops.splice(i,1);
  if(a==='pick'){picking=s.id;status('地図上の位置をクリックしてください');return}
@@ -271,7 +287,7 @@ async function osrmTable(pts){
  if(j.code!=='Ok')throw new Error(j.code);return j.durations;
 }
 $('opt').onclick=async()=>{
- const placed=S.stops.filter(s=>s.lat!=null),rest=S.stops.filter(s=>s.lat==null);
+ const placed=S.stops.filter(s=>s.lat!=null&&vis(s)),rest=S.stops.filter(s=>!placed.includes(s));
  if(placed.length<2){status('地図上に2件以上必要です');return}
  const start=S.start?[S.start.lat,S.start.lng]:[placed[0].lat,placed[0].lng];
  const pts=[start].concat(placed.map(s=>[s.lat,s.lng]));
@@ -287,7 +303,7 @@ $('opt').onclick=async()=>{
 $('draw').onclick=()=>drawRoute();
 
 async function drawRoute(){
- const placed=S.stops.filter(s=>s.lat!=null&&!s.done);
+ const placed=S.stops.filter(s=>s.lat!=null&&!s.done&&vis(s));
  let pts=placed.map(s=>[s.lat,s.lng]);
  if(S.start){pts=[[S.start.lat,S.start.lng]].concat(pts);if(S.round)pts.push([S.start.lat,S.start.lng])}
  if(pts.length<2){status('線を引くには2地点以上必要です');return}
@@ -327,6 +343,36 @@ $('file').onchange=async e=>{
  else{let t=new TextDecoder('utf-8').decode(buf);if(t.includes('�'))t=new TextDecoder('shift_jis').decode(buf);$('src').value=t}
  status('読み込みました。「地図に置く」を押してください');
 };
+$('view').onchange=e=>{S.view=e.target.value;save();render(true)};
+$('split').onclick=()=>{const pl=S.stops.filter(s=>s.lat!=null);if(pl.length<2){status('地図上に2件以上必要です');return}
+ const h=Math.ceil(pl.length/2);pl.forEach((s,i)=>s.who=i<h?'A':'B');S.view='';save();render();status(`Aさん${h}件・Bさん${pl.length-h}件に分けました`)};
+
+// 共有リンク：データはURLの#以降に入れるので、どこのサーバーにも保存されない
+const b64u={enc:u8=>{let b='';u8.forEach(c=>b+=String.fromCharCode(c));return btoa(b).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')},dec:t=>{t=t.replace(/-/g,'+').replace(/_/g,'/');const b=atob(t);return Uint8Array.from(b,c=>c.charCodeAt(0))}};
+async function pack(o){const u8=new TextEncoder().encode(JSON.stringify(o));
+ if(window.CompressionStream){const cs=new Blob([u8]).stream().pipeThrough(new CompressionStream('deflate-raw'));return 'z'+b64u.enc(new Uint8Array(await new Response(cs).arrayBuffer()))}
+ return 'p'+b64u.enc(u8)}
+async function unpack(t){let u8=b64u.dec(t.slice(1));
+ if(t[0]==='z'){const ds=new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate-raw'));u8=new Uint8Array(await new Response(ds).arrayBuffer())}
+ return JSON.parse(new TextDecoder().decode(u8))}
+const r6=x=>x==null?null:Math.round(x*1e6)/1e6;
+$('share').onclick=async()=>{const list=S.stops.filter(vis);if(!list.length){status('共有する住所がありません');return}
+ const o={v:1,st:S.start?[S.start.addr,r6(S.start.lat),r6(S.start.lng)]:null,r:S.round?1:0,s:list.map(s=>[s.name,s.addr,s.memo,r6(s.lat),r6(s.lng),s.who||'',s.done?1:0])};
+ const url=location.origin+location.pathname+'#d='+await pack(o);
+ $('shareUrl').value=url;$('shareNote').textContent=`${S.view?S.view+'さんの分 ':''}${list.length}件と順番が入ったリンクです。相手がこのリンクを開くと、同じ地図と順番が出ます。住所はリンクの中にだけ入っていて、どこのサーバーにも保存されません。リンクを渡した人には住所録が見えるので、送り先に気をつけてください。`;
+ $('shareBox').style.display='block';$('shareSend').style.display=navigator.share?'':'none'};
+$('shareCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('shareUrl').value);status('リンクをコピーしました')}catch(e){$('shareUrl').select();status('リンクを選択しました。コピーしてください')}};
+$('shareSend').onclick=async()=>{try{await navigator.share({title:'カレンダー配布ルート',url:$('shareUrl').value})}catch(e){}};
+$('shareClose').onclick=()=>$('shareBox').style.display='none';
+(async()=>{if(!location.hash.startsWith('#d='))return;let o;
+ try{o=await unpack(location.hash.slice(3))}catch(e){status('共有リンクを読めませんでした');return}
+ history.replaceState(null,'',location.pathname);
+ const inc=(o.s||[]).map((a,i)=>({id:Date.now()+'-s'+i,name:a[0]||'',addr:a[1]||'',memo:a[2]||'',q:normAddr(a[1]||''),lat:a[3],lng:a[4],who:a[5]||'',done:!!a[6]}));
+ const box=$('inBox');box.style.display='block';
+ box.innerHTML=`<b>共有された住所録が届いています（${inc.length}件）</b><p class="note">今このiPadに入っている住所録（${S.stops.length}件）をどうしますか？</p><div class="row"><button class="pri" id="inRep">置き換える</button><button id="inAdd">今のものに追加</button><button id="inNo">読み込まない</button></div>`;
+ const fin=rep=>{S.stops=rep?inc:S.stops.concat(inc);if(rep&&o.st)S.start={addr:o.st[0],lat:o.st[1],lng:o.st[2]};if(rep)S.round=!!o.r;S.view='';$('round').checked=S.round;save();render(true);box.style.display='none';status(`${inc.length}件を読み込みました`)};
+ $('inRep').onclick=()=>fin(true);$('inAdd').onclick=()=>fin(false);$('inNo').onclick=()=>box.style.display='none';
+})();
 render(true);
 }
 </script>
